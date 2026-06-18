@@ -18,6 +18,11 @@ apply from: '../build.dependencies.gradle'
 android {
     namespace = 'org.firstinspires.ftc.teamcode'
 
+    // The Swing simulator is a desktop-only utility; AWT/Swing is unavailable on Android.
+    sourceSets {
+        main.java.exclude '**/test/Main.java'
+    }
+
     packagingOptions {
         jniLibs.useLegacyPackaging true
     }
