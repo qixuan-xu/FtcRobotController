@@ -4,6 +4,8 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
+import config.RobotConfig;
+
 /**
  * FTC mecanum drivetrain hardware containing the four drive motors.
  *
@@ -27,8 +29,15 @@ public class DriveHardware {
     public final DcMotor RL;
     public final DcMotor RR;
 
+    private boolean directionsInitialized;
+    private boolean lastFlReversed;
+    private boolean lastFrReversed;
+    private boolean lastRlReversed;
+    private boolean lastRrReversed;
+
     public DriveHardware(HardwareMap hardwareMap) {
-        this(hardwareMap, DEFAULT_FL_NAME, DEFAULT_FR_NAME, DEFAULT_RL_NAME, DEFAULT_RR_NAME);
+        this(hardwareMap, RobotConfig.FL_NAME, RobotConfig.FR_NAME,
+                RobotConfig.RL_NAME, RobotConfig.RR_NAME);
     }
 
     public DriveHardware(HardwareMap hardwareMap, String flName, String frName,
@@ -43,10 +52,7 @@ public class DriveHardware {
         RL = rearLeft;
         RR = rearRight;
 
-        frontLeft.setDirection(DcMotorSimple.Direction.REVERSE);
-        rearLeft.setDirection(DcMotorSimple.Direction.REVERSE);
-        frontRight.setDirection(DcMotorSimple.Direction.FORWARD);
-        rearRight.setDirection(DcMotorSimple.Direction.FORWARD);
+        applyConfiguration();
 
         setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         setRunMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
@@ -56,6 +62,7 @@ public class DriveHardware {
     /** Applies powers in FL, FR, RL, RR order. */
     public void setPowers(double frontLeftPower, double frontRightPower,
                           double rearLeftPower, double rearRightPower) {
+        applyConfiguration();
         frontLeft.setPower(clipPower(frontLeftPower));
         frontRight.setPower(clipPower(frontRightPower));
         rearLeft.setPower(clipPower(rearLeftPower));
@@ -86,6 +93,31 @@ public class DriveHardware {
         frontRight.setMode(mode);
         rearLeft.setMode(mode);
         rearRight.setMode(mode);
+    }
+
+    /** Applies live motor-direction values from the Dashboard RobotConfig page. */
+    public void applyConfiguration() {
+        if (!directionsInitialized || lastFlReversed != RobotConfig.FL_REVERSED) {
+            frontLeft.setDirection(direction(RobotConfig.FL_REVERSED));
+            lastFlReversed = RobotConfig.FL_REVERSED;
+        }
+        if (!directionsInitialized || lastFrReversed != RobotConfig.FR_REVERSED) {
+            frontRight.setDirection(direction(RobotConfig.FR_REVERSED));
+            lastFrReversed = RobotConfig.FR_REVERSED;
+        }
+        if (!directionsInitialized || lastRlReversed != RobotConfig.RL_REVERSED) {
+            rearLeft.setDirection(direction(RobotConfig.RL_REVERSED));
+            lastRlReversed = RobotConfig.RL_REVERSED;
+        }
+        if (!directionsInitialized || lastRrReversed != RobotConfig.RR_REVERSED) {
+            rearRight.setDirection(direction(RobotConfig.RR_REVERSED));
+            lastRrReversed = RobotConfig.RR_REVERSED;
+        }
+        directionsInitialized = true;
+    }
+
+    private static DcMotorSimple.Direction direction(boolean reversed) {
+        return reversed ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD;
     }
 
     private static double clipPower(double power) {
