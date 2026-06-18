@@ -1,6 +1,6 @@
 package sensor;
 
-import config.RobotConfig;
+import utils.Constants;
 import utils.MathUtils;
 
 /**
@@ -14,7 +14,7 @@ import utils.MathUtils;
  * 1. Each potentiometer measures distance traveled by its wheel
  * 2. Differences between wheel positions calculate heading changes
  * 3. Robot position calculated from heading + distance
- * 4. Geometry is read from the live RobotConfig Dashboard page
+ * 4. Geometry is read from the live Constants Dashboard page
  *
  * Coordinate system:
  * - X-axis: Forward/Backward (0° = forward)
@@ -108,13 +108,13 @@ public class Odometry {
         double deltaBack = backPos - prevBackPos;
 
         // Calculate heading change (average of parallel wheels)
-        double trackWidth = Math.max(0.001, Math.abs(RobotConfig.ODOMETRY_TRACK_WIDTH_INCHES));
+        double trackWidth = Math.max(0.001, Math.abs(Constants.TRACK_WIDTH));
         double deltaHeading = (deltaRight - deltaLeft) / trackWidth;
 
         // Calculate local movement. X is forward/backward, Y is strafe.
         double deltaForwardLocal = (deltaLeft + deltaRight) / 2.0;
         double deltaStrafeLocal = deltaBack
-                - RobotConfig.ODOMETRY_LATERAL_OFFSET_INCHES * deltaHeading;
+                - Constants.LATERAL_OFFSET * deltaHeading;
 
         // If heading changed, rotate the local movement
         if (Math.abs(deltaHeading) > 0.001) {

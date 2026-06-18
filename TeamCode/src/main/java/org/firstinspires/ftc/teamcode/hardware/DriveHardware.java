@@ -4,7 +4,7 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
-import config.RobotConfig;
+import utils.Constants;
 
 /**
  * FTC mecanum drivetrain hardware containing the four drive motors.
@@ -36,8 +36,8 @@ public class DriveHardware {
     private boolean lastRrReversed;
 
     public DriveHardware(HardwareMap hardwareMap) {
-        this(hardwareMap, RobotConfig.FL_NAME, RobotConfig.FR_NAME,
-                RobotConfig.RL_NAME, RobotConfig.RR_NAME);
+        this(hardwareMap, Constants.FL_NAME, Constants.FR_NAME,
+                Constants.RL_NAME, Constants.RR_NAME);
     }
 
     public DriveHardware(HardwareMap hardwareMap, String flName, String frName,
@@ -95,23 +95,23 @@ public class DriveHardware {
         rearRight.setMode(mode);
     }
 
-    /** Applies live motor-direction values from the Dashboard RobotConfig page. */
+    /** Applies live motor-direction values from the Dashboard Constants page. */
     public void applyConfiguration() {
-        if (!directionsInitialized || lastFlReversed != RobotConfig.FL_REVERSED) {
-            frontLeft.setDirection(direction(RobotConfig.FL_REVERSED));
-            lastFlReversed = RobotConfig.FL_REVERSED;
+        if (!directionsInitialized || lastFlReversed != Constants.FL_REVERSED) {
+            frontLeft.setDirection(direction(Constants.FL_REVERSED));
+            lastFlReversed = Constants.FL_REVERSED;
         }
-        if (!directionsInitialized || lastFrReversed != RobotConfig.FR_REVERSED) {
-            frontRight.setDirection(direction(RobotConfig.FR_REVERSED));
-            lastFrReversed = RobotConfig.FR_REVERSED;
+        if (!directionsInitialized || lastFrReversed != Constants.FR_REVERSED) {
+            frontRight.setDirection(direction(Constants.FR_REVERSED));
+            lastFrReversed = Constants.FR_REVERSED;
         }
-        if (!directionsInitialized || lastRlReversed != RobotConfig.RL_REVERSED) {
-            rearLeft.setDirection(direction(RobotConfig.RL_REVERSED));
-            lastRlReversed = RobotConfig.RL_REVERSED;
+        if (!directionsInitialized || lastRlReversed != Constants.RL_REVERSED) {
+            rearLeft.setDirection(direction(Constants.RL_REVERSED));
+            lastRlReversed = Constants.RL_REVERSED;
         }
-        if (!directionsInitialized || lastRrReversed != RobotConfig.RR_REVERSED) {
-            rearRight.setDirection(direction(RobotConfig.RR_REVERSED));
-            lastRrReversed = RobotConfig.RR_REVERSED;
+        if (!directionsInitialized || lastRrReversed != Constants.RR_REVERSED) {
+            rearRight.setDirection(direction(Constants.RR_REVERSED));
+            lastRrReversed = Constants.RR_REVERSED;
         }
         directionsInitialized = true;
     }
