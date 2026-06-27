@@ -1,61 +1,60 @@
-package sensor;
+package org.firstinspires.ftc.teamcode.sensor;
 
-import utils.Constants;
-import utils.MathUtils;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+
+import org.firstinspires.ftc.teamcode.utils.Constants;
+import org.firstinspires.ftc.teamcode.utils.MathUtils;
 
 /**
- * Three-Wheel Odometry System (三轮里程计)
+ * Three-wheel dead-wheel odometry (三轮里程计)
  *
- * Tracks robot position and heading using three potentiometers:
- * - Two parallel wheels (left and right) for X position and rotation
- * - One perpendicular wheel (back) for Y position
+ * <p>Tracks robot pose (x, y, heading) from three encoder pods:
+ * <ul>
+ *   <li>Two parallel pods (left / right) — forward travel and, by their difference, heading.</li>
+ *   <li>One perpendicular pod (back) — strafe travel.</li>
+ * </ul>
  *
- * How it works:
- * 1. Each potentiometer measures distance traveled by its wheel
- * 2. Differences between wheel positions calculate heading changes
- * 3. Robot position calculated from heading + distance
- * 4. Geometry is read from the live Constants Dashboard page
+ * <p>Heading source:
+ * <ul>
+ *   <li>By default heading is integrated from the parallel-pod difference.</li>
+ *   <li>If a {@link RobotIMU} is attached via {@link #setIMU(RobotIMU)}, heading deltas
+ *       come from the IMU instead (drift-free), while the pods still provide position.</li>
+ * </ul>
  *
- * Coordinate system:
- * - X-axis: Forward/Backward (0° = forward)
- * - Y-axis: Left/Right (90° = right)
- * - Heading: Robot rotation (radians, 0° = forward)
- *
- * Position units: inches
- * Heading units: radians (convertible to degrees via getHeadingDegrees())
- *
- * Usage:
- *   Potentiometer left = new Potentiometer();
- *   Potentiometer right = new Potentiometer();
- *   Potentiometer back = new Potentiometer();
- *   Odometry odometry = new Odometry(left, right, back);
- *
- *   // In OpMode loop:
- *   odometry.updatePosition(); // Call every loop
- *   double x = odometry.getX();
- *   double y = odometry.getY();
- *   double heading = odometry.getHeadingDegrees();
+ * <p>Coordinate frame: +X forward, +Y left/strafe, heading in radians CCW-positive.
+ * Units: inches.
  */
 public class Odometry {
-    private Potentiometer leftWheel;
-    private Potentiometer rightWheel;
-    private Potentiometer backWheel;
+    private final Encoder leftWheel;
+    private final Encoder rightWheel;
+    private final Encoder backWheel;
 
-    private double currentX;        // current X position in inches
-    private double currentY;        // current Y position in inches
-    private double currentHeading;  // current heading in radians
+    private RobotIMU imu;            // optional, null = pod-derived heading
+    private double prevImuHeading;
+
+    private double currentX;
+    private double currentY;
+    private double currentHeading;   // radians
 
     private double prevLeftPos;
     private double prevRightPos;
     private double prevBackPos;
 
     /**
-     * Constructor with three potentiometers.
-     * @param leftWheel left parallel wheel potentiometer
-     * @param rightWheel right parallel wheel potentiometer
-     * @param backWheel horizontal back wheel potentiometer
+     * Builds odometry from the HardwareMap using the pod names/directions in Constants.
      */
-    public Odometry(Potentiometer leftWheel, Potentiometer rightWheel, Potentiometer backWheel) {
+    public Odometry(HardwareMap hardwareMap) {
+        this(
+                makeEncoder(hardwareMap, Constants.ODO_LEFT_NAME, Constants.ODO_LEFT_REVERSED),
+                makeEncoder(hardwareMap, Constants.ODO_RIGHT_NAME, Constants.ODO_RIGHT_REVERSED),
+                makeEncoder(hardwareMap, Constants.ODO_BACK_NAME, Constants.ODO_BACK_REVERSED));
+    }
+
+    /**
+     * Constructor with explicit encoders (used for custom wiring, tests and the simulator).
+     */
+    public Odometry(Encoder leftWheel, Encoder rightWheel, Encoder backWheel) {
         this.leftWheel = leftWheel;
         this.rightWheel = rightWheel;
         this.backWheel = backWheel;
@@ -64,132 +63,93 @@ public class Odometry {
         this.currentY = 0.0;
         this.currentHeading = 0.0;
 
-        // Initialize previous positions
-        this.prevLeftPos = leftWheel.getDistance();
-        this.prevRightPos = rightWheel.getDistance();
-        this.prevBackPos = backWheel.getDistance();
+        this.prevLeftPos = leftWheel.getInches();
+        this.prevRightPos = rightWheel.getInches();
+        this.prevBackPos = backWheel.getInches();
+    }
+
+    private static Encoder makeEncoder(HardwareMap hardwareMap, String name, boolean reversed) {
+        Encoder encoder = new Encoder(hardwareMap.get(DcMotor.class, name), Constants.odoInchesPerTick());
+        encoder.setReversed(reversed);
+        return encoder;
+    }
+
+    /** Attaches an IMU; subsequent heading deltas come from the IMU instead of the pods. */
+    public void setIMU(RobotIMU imu) {
+        this.imu = imu;
+        if (imu != null) {
+            this.prevImuHeading = imu.getHeadingRadians();
+        }
     }
 
     /**
-     * Constructor with default potentiometers.
-     */
-    public Odometry() {
-        this(new Potentiometer(), new Potentiometer(), new Potentiometer());
-    }
-
-    /**
-     * Update the robot position based on potentiometer readings.
-     * MUST call this every control loop for accurate position tracking (typically every 10-50ms).
-     *
-     * Algorithm:
-     * 1. Read current potentiometer distances
-     * 2. Calculate delta (change) for each wheel
-     * 3. Calculate heading change from parallel wheel difference
-     * 4. Apply rotation to movement vector
-     * 5. Update global position and heading
-     *
-     * Math (三轮里程计数学):
-     * - deltaHeading = (deltaRight - deltaLeft) / TRACK_WIDTH
-     * - Movement rotated by current heading for accurate position
-     *
-     * Precision note:
-     * - Position accuracy depends on potentiometer calibration
-     * - Call frequently for best results
-     * - Consider resetting position after major recalibration
+     * Updates the pose from the latest encoder (and optional IMU) readings.
+     * Call once every control loop.
      */
     public void updatePosition() {
-        double leftPos = leftWheel.getDistance();
-        double rightPos = rightWheel.getDistance();
-        double backPos = backWheel.getDistance();
+        double leftPos = leftWheel.getInches();
+        double rightPos = rightWheel.getInches();
+        double backPos = backWheel.getInches();
 
-        // Calculate deltas
         double deltaLeft = leftPos - prevLeftPos;
         double deltaRight = rightPos - prevRightPos;
         double deltaBack = backPos - prevBackPos;
 
-        // Calculate heading change (average of parallel wheels)
-        double trackWidth = Math.max(0.001, Math.abs(Constants.TRACK_WIDTH));
-        double deltaHeading = (deltaRight - deltaLeft) / trackWidth;
-
-        // Calculate local movement. X is forward/backward, Y is strafe.
-        double deltaForwardLocal = (deltaLeft + deltaRight) / 2.0;
-        double deltaStrafeLocal = deltaBack
-                - Constants.LATERAL_OFFSET * deltaHeading;
-
-        // If heading changed, rotate the local movement
-        if (Math.abs(deltaHeading) > 0.001) {
-            double cos = Math.cos(currentHeading + deltaHeading / 2.0);
-            double sin = Math.sin(currentHeading + deltaHeading / 2.0);
-
-            double deltaXGlobal = deltaForwardLocal * cos - deltaStrafeLocal * sin;
-            double deltaYGlobal = deltaForwardLocal * sin + deltaStrafeLocal * cos;
-
-            currentX += deltaXGlobal;
-            currentY += deltaYGlobal;
+        // Heading change: IMU if available, otherwise from parallel-pod difference.
+        double deltaHeading;
+        if (imu != null) {
+            double imuHeading = imu.getHeadingRadians();
+            deltaHeading = wrapRadians(imuHeading - prevImuHeading);
+            prevImuHeading = imuHeading;
         } else {
-            // No heading change, simple addition
-            currentX += deltaForwardLocal * Math.cos(currentHeading) - deltaStrafeLocal * Math.sin(currentHeading);
-            currentY += deltaForwardLocal * Math.sin(currentHeading) + deltaStrafeLocal * Math.cos(currentHeading);
+            double trackWidth = Math.max(0.001, Math.abs(Constants.TRACK_WIDTH));
+            deltaHeading = (deltaRight - deltaLeft) / trackWidth;
         }
 
+        // Local movement: X forward, Y strafe. Remove the rotation-induced back-pod travel.
+        double deltaForwardLocal = (deltaLeft + deltaRight) / 2.0;
+        double deltaStrafeLocal = deltaBack - Constants.LATERAL_OFFSET * deltaHeading;
+
+        // Rotate the local displacement by the midpoint heading into the global frame.
+        double midHeading = currentHeading + deltaHeading / 2.0;
+        double cos = Math.cos(midHeading);
+        double sin = Math.sin(midHeading);
+        currentX += deltaForwardLocal * cos - deltaStrafeLocal * sin;
+        currentY += deltaForwardLocal * sin + deltaStrafeLocal * cos;
+
         currentHeading += deltaHeading;
+        currentHeading = wrapRadians(currentHeading);
 
-        // Normalize heading to -π to π
-        currentHeading = Math.toRadians(MathUtils.normalizeAngle(Math.toDegrees(currentHeading)));
-
-        // Update previous positions
         prevLeftPos = leftPos;
         prevRightPos = rightPos;
         prevBackPos = backPos;
     }
 
-    /**
-     * Get current X position in inches.
-     * @return X position
-     */
     public double getX() {
         return currentX;
     }
 
-    /**
-     * Get current Y position in inches.
-     * @return Y position
-     */
     public double getY() {
         return currentY;
     }
 
-    /**
-     * Get current heading in radians.
-     * @return heading in radians
-     */
+    /** @return heading in radians. */
     public double getHeading() {
         return currentHeading;
     }
 
-    /**
-     * Get current heading in degrees.
-     * @return heading in degrees
-     */
+    /** @return heading in degrees. */
     public double getHeadingDegrees() {
         return Math.toDegrees(currentHeading);
     }
 
-    /**
-     * Reset position to (0,0) with heading 0.
-     */
+    /** Reset pose to (0, 0, 0). */
     public void resetPosition() {
-        currentX = 0.0;
-        currentY = 0.0;
-        currentHeading = 0.0;
-
-        prevLeftPos = leftWheel.getDistance();
-        prevRightPos = rightWheel.getDistance();
-        prevBackPos = backWheel.getDistance();
+        setPosition(0.0, 0.0, 0.0);
     }
 
     /**
-     * Set current position manually.
+     * Set pose manually.
      * @param x X position in inches
      * @param y Y position in inches
      * @param heading heading in radians
@@ -197,10 +157,17 @@ public class Odometry {
     public void setPosition(double x, double y, double heading) {
         currentX = x;
         currentY = y;
-        currentHeading = Math.toRadians(MathUtils.normalizeAngle(Math.toDegrees(heading)));
+        currentHeading = wrapRadians(heading);
 
-        prevLeftPos = leftWheel.getDistance();
-        prevRightPos = rightWheel.getDistance();
-        prevBackPos = backWheel.getDistance();
+        prevLeftPos = leftWheel.getInches();
+        prevRightPos = rightWheel.getInches();
+        prevBackPos = backWheel.getInches();
+        if (imu != null) {
+            prevImuHeading = imu.getHeadingRadians();
+        }
+    }
+
+    private static double wrapRadians(double radians) {
+        return Math.toRadians(MathUtils.normalizeAngle(Math.toDegrees(radians)));
     }
 }

@@ -21,7 +21,7 @@ apply plugin: 'com.android.application'
 
 android {
 
-    compileSdkVersion 30
+    compileSdkVersion 34   // bumped from 30 for Pedro Pathing (com.pedropathing:ftc:2.x)
 
     signingConfigs {
         release {

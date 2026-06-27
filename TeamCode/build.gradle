@@ -17,15 +17,12 @@ apply from: '../build.dependencies.gradle'
 
 repositories {
     maven { url = 'https://maven.brott.dev/' }
+    // Pedro Pathing (path following) maven repo.
+    maven { url = 'https://mymaven.bylazar.com/releases' }
 }
 
 android {
     namespace = 'org.firstinspires.ftc.teamcode'
-
-    // The Swing simulator is a desktop-only utility; AWT/Swing is unavailable on Android.
-    sourceSets {
-        main.java.exclude '**/test/Main.java'
-    }
 
     packagingOptions {
         jniLibs.useLegacyPackaging true
@@ -35,4 +32,11 @@ android {
 dependencies {
     implementation project(':FtcRobotController')
     implementation 'com.acmerobotics.dashboard:dashboard:0.6.0'
+
+    // Pedro Pathing — path following. Versions match the copied pedroPathing/ config
+    // package (from the Pedro Quickstart). Also requires compileSdk 34 (build.common.gradle).
+    // See ROBOT_GUIDE.md section 8 for tuning. Check pedropathing.com for newer versions.
+    implementation 'com.pedropathing:ftc:2.1.2'
+    implementation 'com.pedropathing:telemetry:1.0.0'
+    implementation 'com.bylazar:fullpanels:1.0.12'
 }

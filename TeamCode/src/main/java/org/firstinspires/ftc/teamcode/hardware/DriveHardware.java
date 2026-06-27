@@ -1,10 +1,10 @@
-package hardware;
+package org.firstinspires.ftc.teamcode.hardware;
 
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
-import utils.Constants;
+import org.firstinspires.ftc.teamcode.utils.Constants;
 
 /**
  * FTC mecanum drivetrain hardware containing the four drive motors.
