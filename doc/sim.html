@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>麦轮底盘模拟器</title>
+<style>
+  :root{
+    --bg:#ffffff; --text:#1a1a1a; --sec:#555; --muted:#888;
+    --border:#dddddd; --surface:#f5f5f3; --teal:#1D9E75; --coral:#D85A30;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#1b1b1a; --text:#ededed; --sec:#b5b5b2; --muted:#8a8a86;
+           --border:#3a3a38; --surface:#252523; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px;background:var(--bg);color:var(--text);
+       font-family:system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+       line-height:1.6}
+  .page{max-width:720px;margin:0 auto}
+  h1{font-size:22px;font-weight:600;margin:0 0 4px}
+  .lede{color:var(--sec);font-size:14px;margin:0 0 20px}
+  .top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+  button{font:inherit;font-size:14px;padding:7px 14px;border:1px solid var(--border);
+         border-radius:8px;background:var(--bg);color:var(--text);cursor:pointer}
+  button:active{transform:scale(.98)}
+  .hint{font-size:12px;color:var(--muted)}
+  .main{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}
+  canvas{border:1px solid var(--border);border-radius:12px;background:rgba(127,127,127,.04)}
+  .side{flex:1;min-width:230px}
+  .wgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+  .wcell{background:var(--surface);border-radius:8px;padding:8px 10px}
+  .wlab{font-size:12px;color:var(--sec);margin-bottom:4px}
+  .wbar{position:relative;height:8px;border-radius:4px;background:rgba(127,127,127,.18)}
+  .wbar i{position:absolute;top:0;height:100%;border-radius:4px}
+  .wval{font-size:13px;margin-top:4px;font-variant-numeric:tabular-nums}
+  .rd{display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid var(--border)}
+  .rd b{font-weight:500}
+  .rd span:last-child{font-variant-numeric:tabular-nums}
+  .pads{display:flex;gap:26px;margin-top:16px;flex-wrap:wrap}
+  .dpad{display:grid;grid-template-columns:46px 46px 46px;grid-template-rows:46px 46px;gap:6px}
+  .pb{width:46px;height:46px;display:flex;align-items:center;justify-content:center;
+      font-size:20px;border:1px solid var(--border);border-radius:8px;background:var(--surface);
+      cursor:pointer;user-select:none;touch-action:none}
+  .pb:active{background:var(--border)}
+  .turn{display:flex;gap:8px;align-items:center}
+  footer{margin-top:22px;font-size:12px;color:var(--muted)}
+  code{background:var(--surface);padding:1px 5px;border-radius:4px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>麦轮底盘模拟器</h1>
+  <p class="lede">用键盘或按钮开"车"，看四个轮子的功率怎么由输入算出来。和真机器人用的是同一套麦轮公式（<code>DriveMath.mecanum</code>）。</p>
+
+  <div class="top">
+    <button id="mode">坐标系：机器人</button>
+    <button id="reset">回到中心</button>
+    <span class="hint">点画面后用 W/A/S/D 移动、Q/E 转向；或用下方按钮</span>
+  </div>
+
+  <div class="main">
+    <canvas id="field" width="300" height="300"></canvas>
+    <div class="side">
+      <div class="wgrid">
+        <div class="wcell"><div class="wlab">FL 左前</div><div class="wbar"><i id="wFL"></i></div><div class="wval" id="vFL">0.00</div></div>
+        <div class="wcell"><div class="wlab">FR 右前</div><div class="wbar"><i id="wFR"></i></div><div class="wval" id="vFR">0.00</div></div>
+        <div class="wcell"><div class="wlab">RL 左后</div><div class="wbar"><i id="wRL"></i></div><div class="wval" id="vRL">0.00</div></div>
+        <div class="wcell"><div class="wlab">RR 右后</div><div class="wbar"><i id="wRR"></i></div><div class="wval" id="vRR">0.00</div></div>
+      </div>
+      <div class="rd"><b>前进 forward</b><span id="rf">0.00</span></div>
+      <div class="rd"><b>横移 strafe</b><span id="rs">0.00</span></div>
+      <div class="rd"><b>转向 turn</b><span id="rt">0.00</span></div>
+      <div class="rd"><b>位置 x, y</b><span id="rxy">150, 150</span></div>
+      <div class="rd"><b>航向 heading</b><span id="rh">0°</span></div>
+    </div>
+  </div>
+
+  <div class="pads">
+    <div class="dpad">
+      <span></span><div class="pb" data-k="up">↑</div><span></span>
+      <div class="pb" data-k="left">←</div><div class="pb" data-k="down">↓</div><div class="pb" data-k="right">→</div>
+    </div>
+    <div class="turn">
+      <div class="pb" data-k="ccw">↺</div><span class="hint">转向</span><div class="pb" data-k="cw">↻</div>
+    </div>
+  </div>
+
+  <footer>仅用于建立直觉，不是精确物理。真机器人需要连 Control Hub 部署。</footer>
+</div>
+
+<script>
+(function(){
+  var cv=document.getElementById('field'), ctx=cv.getContext('2d');
+  var dpr=window.devicePixelRatio||1, SZ=300;
+  cv.width=SZ*dpr; cv.height=SZ*dpr; cv.style.width=SZ+'px'; cv.style.height=SZ+'px'; ctx.scale(dpr,dpr);
+  var TEAL='#1D9E75', CORAL='#D85A30';
+  var field=false;
+  var pos={x:150,y:150,h:0}, cur={f:0,s:0,t:0};
+  var held={up:false,down:false,left:false,right:false,ccw:false,cw:false};
+
+  function mecanum(f,s,t){
+    var fl=f+s+t, fr=f-s-t, rl=f-s+t, rr=f+s-t;
+    var m=Math.max(1,Math.abs(fl),Math.abs(fr),Math.abs(rl),Math.abs(rr));
+    return [fl/m,fr/m,rl/m,rr/m];
+  }
+  function setBar(id,p){
+    var el=document.getElementById(id);
+    el.style.left=''; el.style.right=''; el.style.background=(p>=0?TEAL:CORAL);
+    if(p>=0){el.style.left='50%';} else {el.style.right='50%';}
+    el.style.width=Math.min(50,Math.abs(p)*50)+'%';
+  }
+  function wheel(wx,wy,p){
+    ctx.globalAlpha=0.25+0.75*Math.min(1,Math.abs(p));
+    ctx.fillStyle=(p>=0?TEAL:CORAL);
+    ctx.fillRect(wx-5,wy-8,10,16);
+    ctx.globalAlpha=1;
+  }
+  function robotInputs(){
+    if(!field) return {rf:cur.f,rs:cur.s};
+    var c=Math.cos(pos.h), s=Math.sin(pos.h);
+    return {rf:cur.f*c+cur.s*s, rs:-cur.f*s+cur.s*c};
+  }
+  function draw(){
+    ctx.clearRect(0,0,SZ,SZ);
+    ctx.strokeStyle='rgba(127,127,127,.18)'; ctx.lineWidth=1;
+    for(var i=1;i<6;i++){var g=i*SZ/6;ctx.beginPath();ctx.moveTo(g,0);ctx.lineTo(g,SZ);ctx.moveTo(0,g);ctx.lineTo(SZ,g);ctx.stroke();}
+    var ri=robotInputs(), w=mecanum(ri.rf,ri.rs,cur.t);
+    ctx.save(); ctx.translate(pos.x,pos.y); ctx.rotate(pos.h);
+    wheel(-18,-18,w[0]); wheel(18,-18,w[1]); wheel(-18,18,w[2]); wheel(18,18,w[3]);
+    ctx.fillStyle='rgba(127,127,127,.35)'; ctx.strokeStyle='rgba(127,127,127,.7)'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.rect(-22,-22,44,44); ctx.fill(); ctx.stroke();
+    ctx.fillStyle=TEAL; ctx.beginPath(); ctx.moveTo(0,-26); ctx.lineTo(-7,-15); ctx.lineTo(7,-15); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  function step(dt){
+    cur.f+=(((held.up?1:0)-(held.down?1:0))-cur.f)*0.2;
+    cur.s+=(((held.right?1:0)-(held.left?1:0))-cur.s)*0.2;
+    cur.t+=(((held.cw?1:0)-(held.ccw?1:0))-cur.t)*0.2;
+    if(Math.abs(cur.f)<0.005)cur.f=0; if(Math.abs(cur.s)<0.005)cur.s=0; if(Math.abs(cur.t)<0.005)cur.t=0;
+    pos.h+=cur.t*2.2*dt;
+    var dx,dy;
+    if(field){ dx=cur.s; dy=-cur.f; }
+    else { var c=Math.cos(pos.h),s=Math.sin(pos.h); dx=cur.f*s+cur.s*c; dy=-cur.f*c+cur.s*s; }
+    pos.x=Math.max(24,Math.min(276,pos.x+dx*95*dt));
+    pos.y=Math.max(24,Math.min(276,pos.y+dy*95*dt));
+    var ri=robotInputs(), w=mecanum(ri.rf,ri.rs,cur.t);
+    setBar('wFL',w[0]); setBar('wFR',w[1]); setBar('wRL',w[2]); setBar('wRR',w[3]);
+    document.getElementById('vFL').textContent=w[0].toFixed(2);
+    document.getElementById('vFR').textContent=w[1].toFixed(2);
+    document.getElementById('vRL').textContent=w[2].toFixed(2);
+    document.getElementById('vRR').textContent=w[3].toFixed(2);
+    document.getElementById('rf').textContent=cur.f.toFixed(2);
+    document.getElementById('rs').textContent=cur.s.toFixed(2);
+    document.getElementById('rt').textContent=cur.t.toFixed(2);
+    document.getElementById('rxy').textContent=Math.round(pos.x)+', '+Math.round(pos.y);
+    var deg=Math.round(pos.h*180/Math.PI)%360; if(deg<0)deg+=360;
+    document.getElementById('rh').textContent=deg+'°';
+    draw();
+  }
+  var last=0;
+  function loop(ts){ var dt=Math.min(0.05,(ts-last)/1000||0); last=ts; step(dt); requestAnimationFrame(loop); }
+  requestAnimationFrame(loop);
+
+  var KM={KeyW:'up',KeyS:'down',KeyA:'left',KeyD:'right',KeyQ:'ccw',KeyE:'cw',
+          ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'};
+  window.addEventListener('keydown',function(e){ if(KM[e.code]){held[KM[e.code]]=true;e.preventDefault();}});
+  window.addEventListener('keyup',function(e){ if(KM[e.code]){held[KM[e.code]]=false;e.preventDefault();}});
+  document.querySelectorAll('.pb').forEach(function(b){
+    var k=b.getAttribute('data-k');
+    var on=function(e){held[k]=true;e.preventDefault();};
+    var off=function(){held[k]=false;};
+    b.addEventListener('pointerdown',on); b.addEventListener('pointerup',off);
+    b.addEventListener('pointerleave',off); b.addEventListener('pointercancel',off);
+  });
+  document.getElementById('mode').addEventListener('click',function(){
+    field=!field; this.textContent='坐标系：'+(field?'场地':'机器人');
+  });
+  document.getElementById('reset').addEventListener('click',function(){
+    pos={x:150,y:150,h:0}; cur={f:0,s:0,t:0};
+  });
+})();
+</script>
+</body>
+</html>
