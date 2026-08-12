@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import org.firstinspires.ftc.teamcode.subsystem.Subsystem;
@@ -16,19 +17,27 @@ public class SequentialCommandGroup implements Command {
     private final List<Command> commands = new ArrayList<>();
     private int index = -1;
     private boolean finished = false;
+    private boolean initialized = false;
 
     public SequentialCommandGroup(Command... commands) {
-        this.commands.addAll(Arrays.asList(commands));
+        addCommands(commands);
     }
 
     /** Fluent way to append more commands. */
     public SequentialCommandGroup addCommands(Command... toAdd) {
-        commands.addAll(Arrays.asList(toAdd));
+        if (initialized) {
+            throw new IllegalStateException("cannot add commands after the group is initialized");
+        }
+        Objects.requireNonNull(toAdd, "commands cannot be null");
+        for (Command command : Arrays.asList(toAdd)) {
+            commands.add(Objects.requireNonNull(command, "sequential command cannot be null"));
+        }
         return this;
     }
 
     @Override
     public void initialize() {
+        initialized = true;
         index = -1;
         finished = false;
         advance();

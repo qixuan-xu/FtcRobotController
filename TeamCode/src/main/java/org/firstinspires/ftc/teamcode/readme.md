@@ -2,9 +2,9 @@
 
 Welcome!
 
-This module, TeamCode, is the place where you will write/paste the code for your team's
-robot controller App. This module is currently empty (a clean slate) but the
-process for adding OpModes is straightforward.
+This module contains the team's drivetrain, command framework, odometry, Pedro Pathing setup,
+OpModes, and automated tests. Start with `ROBOT_GUIDE.md` in this package for hardware names,
+calibration order, coordinate conventions, and build/test commands.
 
 ## Creating your own OpModes
 

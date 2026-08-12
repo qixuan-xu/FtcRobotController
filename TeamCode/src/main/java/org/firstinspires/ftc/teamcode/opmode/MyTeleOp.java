@@ -30,7 +30,7 @@ public class MyTeleOp extends LinearOpMode {
         while (opModeIsActive()) {
             double forward = -gamepad1.left_stick_y; // 摇杆上推是负值，取反
             double strafe  =  gamepad1.left_stick_x;
-            double turn    =  gamepad1.right_stick_x;
+            double turn    = -gamepad1.right_stick_x; // 底盘约定逆时针为正
             drive.drive(forward, strafe, turn);
 
             // TODO: 在这里读别的按键、控制机构，例如：

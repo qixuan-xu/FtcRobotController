@@ -25,7 +25,7 @@ public class MyAuto extends LinearOpMode {
     public void runOpMode() {
         // ① 初始化
         DriveSubsystem drive = new DriveSubsystem(hardwareMap);
-        drive.setSlewEnabled(false);              // 自动要精度，关加速度限制
+        drive.setSlewEnabled(false);              // 可省略：自动命令已走 raw drive
         Odometry odo = new Odometry(hardwareMap);
         RobotIMU imu = new RobotIMU(hardwareMap);
         odo.setIMU(imu);                          // 航向用 IMU（更准）

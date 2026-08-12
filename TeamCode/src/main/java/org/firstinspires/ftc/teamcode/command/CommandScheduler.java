@@ -1,7 +1,9 @@
 package org.firstinspires.ftc.teamcode.command;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -45,8 +47,23 @@ public class CommandScheduler {
     private final Map<Subsystem, Command> defaultCommands = new LinkedHashMap<>();
     private final List<Binding> bindings = new ArrayList<>();
     private final Set<GamepadEx> bindingGamepads = new LinkedHashSet<>();
+    private final Deque<Mutation> pendingMutations = new ArrayDeque<>();
+    private boolean inRunLoop = false;
+    private boolean applyingMutations = false;
 
     private enum BindType { PRESSED, HELD }
+
+    private enum MutationType { SCHEDULE, CANCEL, CANCEL_ALL }
+
+    private static final class Mutation {
+        final MutationType type;
+        final Command command;
+
+        Mutation(MutationType type, Command command) {
+            this.type = type;
+            this.command = command;
+        }
+    }
 
     private static final class Binding {
         final GamepadEx gamepad;
@@ -78,30 +95,46 @@ public class CommandScheduler {
     public void setDefaultCommand(Subsystem subsystem, Command command) {
         Objects.requireNonNull(subsystem, "subsystem cannot be null");
         Objects.requireNonNull(command, "command cannot be null");
+        if (!command.getRequirements().contains(subsystem)) {
+            throw new IllegalArgumentException(
+                    "default command must require the subsystem it is registered for");
+        }
         registered.add(subsystem);
         defaultCommands.put(subsystem, command);
     }
 
     /**
      * Schedules a command. Any running command sharing a required subsystem is interrupted
-     * ({@code end(true)}). The new command's {@code initialize()} runs immediately.
+     * ({@code end(true)}). Outside {@link #run()}, the new command's {@code initialize()} runs before
+     * this method returns. Requests made from a command callback during {@code run()} are deferred to
+     * the next safe point so the scheduled-command list is never modified while it is being iterated.
      *
      * @param command the command to schedule (cannot be null)
      */
     public void schedule(Command command) {
         Objects.requireNonNull(command, "command cannot be null");
+        pendingMutations.addLast(new Mutation(MutationType.SCHEDULE, command));
+        applyMutationsIfSafe();
+    }
+
+    private void scheduleNow(Command command) {
         if (scheduled.contains(command)) {
             return; // already running
         }
 
         Set<Subsystem> requirements = command.getRequirements();
         if (!requirements.isEmpty()) {
-            for (Iterator<Command> it = scheduled.iterator(); it.hasNext(); ) {
-                Command running = it.next();
+            List<Command> interrupted = new ArrayList<>();
+            for (Command running : scheduled) {
                 if (!Collections.disjoint(running.getRequirements(), requirements)) {
-                    running.end(true);
-                    it.remove();
+                    interrupted.add(running);
                 }
+            }
+            // Remove every conflicting owner before invoking user code in end(). Any scheduler
+            // mutations requested by end() are queued behind this scheduling operation.
+            scheduled.removeAll(interrupted);
+            for (Command running : interrupted) {
+                running.end(true);
             }
         }
 
@@ -136,51 +169,76 @@ public class CommandScheduler {
      * Processes one loop iteration. Call this every OpMode loop.
      */
     public void run() {
-        // 0. Poll bound gamepads and fire button bindings.
-        for (GamepadEx gamepad : bindingGamepads) {
-            gamepad.readButtons();
-        }
-        for (Binding binding : bindings) {
-            switch (binding.type) {
-                case PRESSED:
-                    if (binding.gamepad.wasJustPressed(binding.button)) {
-                        schedule(binding.command);
-                    }
-                    break;
-                case HELD:
-                    if (binding.gamepad.wasJustPressed(binding.button)) {
-                        schedule(binding.command);
-                    } else if (binding.gamepad.wasJustReleased(binding.button)) {
-                        cancel(binding.command);
-                    }
-                    break;
-                default:
-                    break;
-            }
+        if (inRunLoop) {
+            throw new IllegalStateException("CommandScheduler.run() cannot be called recursively");
         }
 
-        // 1. Subsystem periodic work.
-        for (Subsystem subsystem : registered) {
-            subsystem.periodic();
-        }
-
-        // 2. Run scheduled commands; remove the finished ones.
-        for (Iterator<Command> it = scheduled.iterator(); it.hasNext(); ) {
-            Command command = it.next();
-            command.execute();
-            if (command.isFinished()) {
-                command.end(false);
-                it.remove();
+        inRunLoop = true;
+        try {
+            // 0. Poll bound gamepads and fire button bindings.
+            for (GamepadEx gamepad : bindingGamepads) {
+                gamepad.readButtons();
             }
-        }
-
-        // 3. Fill idle subsystems with their default command.
-        for (Subsystem subsystem : registered) {
-            Command defaultCommand = defaultCommands.get(subsystem);
-            if (defaultCommand != null && !isSubsystemBusy(subsystem)
-                    && !scheduled.contains(defaultCommand)) {
-                schedule(defaultCommand);
+            for (Binding binding : bindings) {
+                switch (binding.type) {
+                    case PRESSED:
+                        if (binding.gamepad.wasJustPressed(binding.button)) {
+                            schedule(binding.command);
+                        }
+                        break;
+                    case HELD:
+                        if (binding.gamepad.wasJustPressed(binding.button)) {
+                            schedule(binding.command);
+                        } else if (binding.gamepad.wasJustReleased(binding.button)) {
+                            cancel(binding.command);
+                        }
+                        break;
+                    default:
+                        break;
+                }
             }
+            // Bound commands should retain the old behavior of starting in the same loop.
+            applyPendingMutations();
+
+            // 1. Subsystem periodic work.
+            for (Subsystem subsystem : registered) {
+                subsystem.periodic();
+            }
+            // Likewise, periodic() requests take effect before command execution begins.
+            applyPendingMutations();
+
+            // 2. Run scheduled commands; remove the finished ones. Calls to schedule/cancel from
+            // execute(), isFinished(), or end() remain queued until this iteration is complete.
+            for (Iterator<Command> it = scheduled.iterator(); it.hasNext(); ) {
+                Command command = it.next();
+                if (hasPendingCancellation(command)) {
+                    continue;
+                }
+                command.execute();
+                if (hasPendingCancellation(command)) {
+                    continue;
+                }
+                if (command.isFinished()) {
+                    it.remove();
+                    command.end(false);
+                }
+            }
+            applyPendingMutations();
+
+            // 3. Fill idle subsystems with their default command.
+            for (Subsystem subsystem : registered) {
+                Command defaultCommand = defaultCommands.get(subsystem);
+                if (defaultCommand != null && !isSubsystemBusy(subsystem)
+                        && !scheduled.contains(defaultCommand)) {
+                    schedule(defaultCommand);
+                }
+            }
+            applyPendingMutations();
+        } finally {
+            inRunLoop = false;
+            // If a lifecycle callback threw after queuing work, leave the scheduler in a stable
+            // state and honor any mutations requested before the exception propagated.
+            applyMutationsIfSafe();
         }
     }
 
@@ -193,19 +251,84 @@ public class CommandScheduler {
         return false;
     }
 
+    /** A queued cancel wins over another execute/isFinished call in the current iteration. */
+    private boolean hasPendingCancellation(Command command) {
+        for (Mutation mutation : pendingMutations) {
+            if (mutation.type == MutationType.CANCEL_ALL
+                    || (mutation.type == MutationType.CANCEL && mutation.command == command)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Cancels a specific command if scheduled, calling {@code end(true)}. */
     public void cancel(Command command) {
+        Objects.requireNonNull(command, "command cannot be null");
+        pendingMutations.addLast(new Mutation(MutationType.CANCEL, command));
+        applyMutationsIfSafe();
+    }
+
+    private void cancelNow(Command command) {
         if (scheduled.remove(command)) {
             command.end(true);
         }
     }
 
-    /** Cancels every scheduled command (default commands will resume next {@link #run()}). */
+    /**
+     * Cancels every scheduled command. Scheduling requests made by interruption callbacks are
+     * discarded; default commands may resume on the next {@link #run()}.
+     */
     public void cancelAll() {
-        for (Command command : scheduled) {
+        pendingMutations.addLast(new Mutation(MutationType.CANCEL_ALL, null));
+        applyMutationsIfSafe();
+    }
+
+    private void cancelAllNow() {
+        List<Command> interrupted = new ArrayList<>(scheduled);
+        scheduled.clear();
+        for (Command command : interrupted) {
             command.end(true);
         }
-        scheduled.clear();
+        // cancelAll is a terminal request for the current batch. Discard commands that an end()
+        // callback tried to enqueue while cancellation was in progress.
+        pendingMutations.clear();
+    }
+
+    /** Applies a public mutation immediately unless a run-loop iteration or callback is active. */
+    private void applyMutationsIfSafe() {
+        if (!inRunLoop && !applyingMutations) {
+            applyPendingMutations();
+        }
+    }
+
+    /** Drains mutations in request order. Call only at scheduler-owned safe points. */
+    private void applyPendingMutations() {
+        if (applyingMutations) {
+            return;
+        }
+
+        applyingMutations = true;
+        try {
+            while (!pendingMutations.isEmpty()) {
+                Mutation mutation = pendingMutations.removeFirst();
+                switch (mutation.type) {
+                    case SCHEDULE:
+                        scheduleNow(mutation.command);
+                        break;
+                    case CANCEL:
+                        cancelNow(mutation.command);
+                        break;
+                    case CANCEL_ALL:
+                        cancelAllNow();
+                        break;
+                    default:
+                        throw new AssertionError("Unknown scheduler mutation: " + mutation.type);
+                }
+            }
+        } finally {
+            applyingMutations = false;
+        }
     }
 
     /** @return true if the given command is currently scheduled. */

@@ -36,7 +36,7 @@ FTC Robot Controller
 │  ├─ utils/        Constants（★ 所有可调参数）, DashboardField（画位姿）
 │  │                MathUtils, SlewRateLimiter（加速度限制）
 │  ├─ pedroPathing/ Pedro 路径跟随（外部库）：Constants, Tuning
-│  └─ test/         LogicTests（纯逻辑单测，不需要硬件，带 main()）
+│  └─ src/test/     JUnit（坐标、控制、调度器、里程计、Pedro 转换）
 │
 ├─ FtcRobotController/  ← FTC 官方框架与示例（一般不动）
 │  ├─ internal/         运行框架（Activity, OpModeRegister, 权限校验…）
@@ -76,7 +76,7 @@ CommandScheduler ─跑─▶ 命令(MoveToPosition / 命令组) ─▶ DriveSub
 5. `sensor/Encoder.java` → `sensor/Odometry.java` → `sensor/RobotIMU.java` + `control/PID.java` —— 理解闭环定位与航向。
 6. `command/MoveToPositionCommand.java` —— 综合应用（里程计 + PID + 坐标旋转 + 到位判据）。
 7. `utils/Constants.java` —— 查看所有可调机器人参数。
-8. `test/LogicTests.java` —— 用纯逻辑测试验证行为。
+8. `TeamCode/src/test/java` —— 用 Gradle/JUnit 自动验证坐标、调度器和控制行为。
 9. （进阶）`pedroPathing/` + ROBOT_GUIDE §10 —— 路径跟随。
 
 ## 4. 目录职责速查
@@ -88,7 +88,7 @@ CommandScheduler ─跑─▶ 命令(MoveToPosition / 命令组) ─▶ DriveSub
 | `TeamCode/.../sensor/` + `control/` + `hardware/` | 传感器、控制算法、底盘硬件 |
 | `TeamCode/.../utils/Constants.java` | 所有可调参数（一个文件） |
 | `TeamCode/.../pedroPathing/` | Pedro 路径跟随（外部库，需 Gradle sync） |
-| `TeamCode/.../test/` | 纯逻辑单元测试 |
+| `TeamCode/src/test/java/` | Gradle/JUnit 自动测试；原有纯逻辑测试也由它调用 |
 | `FtcRobotController/internal/` | FTC 应用入口与内部集成 |
 | `FtcRobotController/external/samples/` | 官方 OpMode 与硬件示例库 |
 | `gradle/`、`*.gradle` | Android / FTC SDK 构建和依赖配置 |

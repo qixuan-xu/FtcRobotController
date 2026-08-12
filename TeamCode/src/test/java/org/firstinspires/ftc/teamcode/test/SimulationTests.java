@@ -18,7 +18,7 @@ import org.firstinspires.ftc.teamcode.utils.MathUtils;
  * <p>用真实的 {@link DriveMath}（麦轮解算 + 坐标旋转）和 {@link PID} 跑各种驾驶场景，
  * 断言机器人按预期运动。纯 Java、确定性（固定 dt，不依赖真实时间），能进编译。
  *
- * <p>跑法：
+ * <p>由 Gradle/JUnit 自动调用；也可直接用 main() 按分类运行：
  * <ul>
  *   <li>{@code java ... SimulationTests}        → 跑全部分类</li>
  *   <li>{@code java ... SimulationTests 走到点}  → 只跑某一个分类</li>
@@ -33,6 +33,7 @@ public class SimulationTests {
     private static final double TURN_RATE = 3.0;   // 满转向约 3 rad/s（仿真用）
 
     public static void main(String[] args) {
+        CASES.clear();
         register();
         String only = args.length > 0 ? args[0] : null;
 
@@ -67,7 +68,7 @@ public class SimulationTests {
         }
         System.out.println((fail == 0 ? "全部通过 ✅" : "有失败 ❌") + "  (" + pass + "/" + (pass + fail) + ")");
         if (fail > 0) {
-            System.exit(1);
+            throw new AssertionError(fail + " simulation test(s) failed");
         }
     }
 
@@ -88,8 +89,8 @@ public class SimulationTests {
         });
         test("麦轮解算", "原地转 → 左右两侧反号", () -> {
             double[] w = DriveMath.mecanum(0.0, 0.0, 0.5);
-            assertTrue(w[0] > 0 && w[2] > 0, "转向: 左侧(FL,RL)同向");
-            assertTrue(w[1] < 0 && w[3] < 0, "转向: 右侧(FR,RR)反向");
+            assertTrue(w[0] < 0 && w[2] < 0, "CCW 转向: 左侧(FL,RL)应后退");
+            assertTrue(w[1] > 0 && w[3] > 0, "CCW 转向: 右侧(FR,RR)应前进");
         });
         test("麦轮解算", "归一化 → 任何输入都不超 ±1", () -> {
             double[] w = DriveMath.mecanum(1.0, 1.0, 1.0); // 原始 FL=3，需归一化
@@ -110,7 +111,7 @@ public class SimulationTests {
         test("场地相对", "航向 90° → 场地前进变成机器人横移", () -> {
             double[] r = DriveMath.rotateToRobotFrame(1.0, 0.0, Math.toRadians(90));
             assertClose(0.0, r[0], "转 90° 后机器人 forward 应≈0");
-            assertClose(-1.0, r[1], "转 90° 后应变成机器人 strafe");
+            assertClose(1.0, r[1], "转 90° 后应变成机器人向右 strafe");
         });
         test("场地相对", "旋转保持向量模长", () -> {
             double[] r = DriveMath.rotateToRobotFrame(0.6, -0.8, Math.toRadians(37));
@@ -138,9 +139,9 @@ public class SimulationTests {
         });
         test("运动模拟", "机器人坐标: 转头后前进改变场地方向", () -> {
             Sim s = new Sim();
-            s.h = Math.toRadians(90); // 车头朝 +Y
+            s.h = Math.toRadians(90); // 逆时针 90°，车头朝场地 -Y
             driveRobot(s, 1.0, 0.0, 0.0, 1.0);
-            assertTrue(s.y > 5.0 && Math.abs(s.x) < 0.5, "机器人坐标前进应沿车头(+Y), 实际 x=" + s.x + " y=" + s.y);
+            assertTrue(s.y < -5.0 && Math.abs(s.x) < 0.5, "机器人坐标前进应沿车头(-Y), 实际 x=" + s.x + " y=" + s.y);
         });
         test("运动模拟", "场地坐标: 转头后前进仍朝场地前方 (+X)", () -> {
             Sim s = new Sim();
@@ -166,18 +167,18 @@ public class SimulationTests {
 
     // ---- 仿真核心 ----
 
-    /** 简单运动学模型：+X 前、+Y 左、heading 逆时针为正（与 Odometry 约定一致）。 */
+    /** 简单运动学模型：+X 前、+Y 右、heading 逆时针为正（与 Odometry 约定一致）。 */
     private static final class Sim {
         double x, y, h;
     }
 
-    /** 机器人坐标系驱动：forward 沿车头、strafe 沿左侧。 */
+    /** 机器人坐标系驱动：forward 沿车头、strafe 向右。 */
     private static void driveRobot(Sim s, double forward, double strafe, double turn, double seconds) {
         double dt = 0.02;
         for (double t = 0; t < seconds; t += dt) {
             s.h += turn * TURN_RATE * dt;
-            double vx = forward * Math.cos(s.h) - strafe * Math.sin(s.h);
-            double vy = forward * Math.sin(s.h) + strafe * Math.cos(s.h);
+            double vx = forward * Math.cos(s.h) + strafe * Math.sin(s.h);
+            double vy = -forward * Math.sin(s.h) + strafe * Math.cos(s.h);
             s.x += vx * SPEED * dt;
             s.y += vy * SPEED * dt;
         }
@@ -210,8 +211,8 @@ public class SimulationTests {
             double vy = MathUtils.clamp(pidY.update(ty, s.y, dt), -1.0, 1.0);
             // 场地 → 机器人坐标（与 MoveToPositionCommand 一致）
             double c = Math.cos(s.h), sn = Math.sin(s.h);
-            double forward = vx * c + vy * sn;
-            double strafe = -vx * sn + vy * c;
+            double forward = vx * c - vy * sn;
+            double strafe = vx * sn + vy * c;
             driveRobot(s, forward, strafe, 0.0, dt);
             if (Math.hypot(tx - s.x, ty - s.y) < 0.25) {
                 break;

@@ -27,7 +27,7 @@ import org.firstinspires.ftc.teamcode.utils.MathUtils;
 
 /**
  * Pure-logic test suite. No hardware required — sensors are driven through their
- * test seams ({@link Encoder.TickSource}, a capturing drive subsystem). Run with a main().
+ * test seams ({@link Encoder.TickSource}, a capturing drive subsystem). Also runnable with main().
  */
 public class LogicTests {
     private static final double EPSILON = 1e-9;
@@ -95,7 +95,7 @@ public class LogicTests {
         CapturingController controller = new CapturingController();
         DriveSubsystem drive = new DriveSubsystem(controller);
         Odometry odometry = zeroOdometry();
-        odometry.setPosition(0.0, 0.0, Math.toRadians(90.0)); // facing field +Y
+        odometry.setPosition(0.0, 0.0, Math.toRadians(90.0)); // facing field -Y
 
         // Target is straight ahead in the FIELD (+X). With the robot turned 90 deg,
         // reaching it requires a robot-frame strafe, not a robot-frame forward.
@@ -104,7 +104,7 @@ public class LogicTests {
         command.execute();
 
         assertClose(0.0, controller.forward, "field-forward target should not drive robot-forward when turned 90 deg");
-        assertClose(-1.0, controller.strafe, "field-forward target should become robot-strafe when turned 90 deg");
+        assertClose(1.0, controller.strafe, "field-forward target should become robot-right strafe when turned 90 deg");
     }
 
     private static void testMoveToPositionUsesShortestHeadingError() {
@@ -170,7 +170,7 @@ public class LogicTests {
     private static void testFieldToRobotRotation() {
         double[] result = DriveMath.rotateToRobotFrame(1.0, 0.0, Math.toRadians(90.0));
         assertClose(0.0, result[0], "field-forward at 90 deg should map to zero robot-forward");
-        assertClose(-1.0, result[1], "field-forward at 90 deg should map to negative robot-strafe");
+        assertClose(1.0, result[1], "field-forward at 90 deg should map to robot-right strafe");
     }
 
     private static void testPidHandlesZeroDt() {
@@ -403,10 +403,20 @@ public class LogicTests {
 
         @Override
         public double[] update(double forwardInput, double strafeInput, double turnInput) {
+            capture(forwardInput, strafeInput, turnInput);
+            return super.update(forwardInput, strafeInput, turnInput);
+        }
+
+        @Override
+        public double[] updateRaw(double forwardInput, double strafeInput, double turnInput) {
+            capture(forwardInput, strafeInput, turnInput);
+            return super.updateRaw(forwardInput, strafeInput, turnInput);
+        }
+
+        private void capture(double forwardInput, double strafeInput, double turnInput) {
             this.forward = MathUtils.clamp(forwardInput, -1.0, 1.0);
             this.strafe = MathUtils.clamp(strafeInput, -1.0, 1.0);
             this.turn = MathUtils.clamp(turnInput, -1.0, 1.0);
-            return super.update(forwardInput, strafeInput, turnInput);
         }
     }
 

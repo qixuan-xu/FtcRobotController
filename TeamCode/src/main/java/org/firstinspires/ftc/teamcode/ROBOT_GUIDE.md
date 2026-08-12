@@ -129,9 +129,8 @@ utils/       ← 工具
   MathUtils           数学工具
   SlewRateLimiter     加速度限制器
 
-pedroPathing/  ← Pedro 路径跟随（外部库，见第 10 节；需 Gradle sync 后才编译）
-test/
-  LogicTests          纯逻辑单元测试（不需要硬件，带 main()）
+pedroPathing/  ← Pedro 路径跟随（外部库，见第 10 节）
+src/test/java/ ← JUnit：坐标、控制、调度器、里程计、Pedro 坐标转换
 ```
 
 ---
@@ -169,7 +168,7 @@ test/
 | ② | `Calib: Odometry` | 前进 left/right 增大、右移 back 增大；距离/转圈准不准 | `ODO_*_REVERSED` / `ODO_TICKS…` / `TRACK_WIDTH` / `LATERAL_OFFSET` |
 | ③ | `Calib: IMU` | 逆时针转 heading 增大 | `IMU_LOGO/USB_DIRECTION` |
 | ④ | `Field-Centric TeleOp` | 往前推车朝同一方向走（不看车头） | 不对就回查 ②③ |
-| ⑤ | `Auto Example` | 走方形回原点准不准 | `DRIVE_KP/KI/KD` + 容差 |
+| ⑤ | `Auto Example` | 走方形回原点准不准 | `TRANSLATION_*` / `HEADING_*` + 容差 |
 
 ### 第 1 步：驱动电机方向 → 跑 `Calib: Motor Direction`
 - 按住 **A / B / X / Y** 分别只转 **FL / FR / RL / RR** 一个轮子。
@@ -198,12 +197,14 @@ test/
 - **OPTIONS 键**：把当前朝向设为"场地前方"。验证 IMU + 命令框架都通了。
 
 ### 第 5 步：自动 → 跑 `Auto Example`
-- 演示走个方形再回原点。看着调 `DRIVE_KP/KI/KD`（PID）和到位容差（见第 5 节）。
+- 演示走个方形再回原点。分别调 `TRANSLATION_KP/KI/KD`、`HEADING_KP/KI/KD` 和到位容差（见第 5 节）。
 - 想要平滑曲线路径 → 上 Pedro（第 10 节）。
 
 ---
 
 ## 5. 调参参考：Constants 全清单
+
+全项目坐标约定：`+X` 向机器人前方、`+Y/strafe` 向右、heading/turn 逆时针为正。手柄右摇杆向右是顺时针输入，TeleOp 会在边界处自动取反。
 
 ### 5.1 设备名（驱动站 Configure Robot 里必须一字不差）
 
@@ -234,19 +235,21 @@ test/
 | **[必调]** | `IMU_LOGO_DIRECTION` / `IMU_USB_DIRECTION` | 第 3 步标定：按 Hub 安装方向 |
 | **[必调]** | `IMU_NAME` | 和配置里一致 |
 | [校准] | `TICKS_PER_REVOLUTION` / `WHEEL_DIAMETER` | 驱动电机规格，`MoveDistance` 用 |
-| [调优] | `DRIVE_KP/KI/KD` | PID，见下方调法 |
+| [调优] | `DRIVE_KP/KI/KD` | `MoveDistance` 距离 PID |
+| [调优] | `TRANSLATION_KP/KI/KD` | `MoveToPosition` X/Y（inch）PID |
+| [调优] | `HEADING_KP/KI/KD` | `MoveToPosition` 航向（degree）PID |
 | [调优] | `POSITION_TOLERANCE` / `HEADING_TOLERANCE` / `POSITION_SETTLING_MS` | 自动到位的容差 + 稳定时间 |
 | [调优] | `DISTANCE_TOLERANCE` | `MoveDistance` 到位容差 |
 | [调优] | `DEADZONE` / `CURVE_POWER` | 摇杆死区 / 输入曲线（手感） |
 | [调优] | `MAX_ACCELERATION` / `DRIVE_SLEW_ENABLED` | 加速度限制（防打滑/护齿轮） |
 
-### 5.3 PID 调法（`DRIVE_KP/KI/KD`）
+### 5.3 PID 调法
 1. 先 `KI = KD = 0`，慢慢加 `KP`，直到机器人在目标附近**刚开始来回震荡**。
 2. 加 `KD` 把震荡压下去（变稳）。
 3. 如果**总差一点点到不了**目标，再加一点点 `KI`。
 4. 典型范围：`KP 0.1~1.0`、`KI 0~0.1`、`KD 0.01~0.5`。
 
-> **加速度限制 (slew)**：默认开，让起步/急停更平顺，保护齿轮、防打滑、防掉压。**自动里建议关**（`drive.setSlewEnabled(false)`），否则 PID 到终点会减速拖沓、容易过冲。`AutoExample` 已经帮你关了。
+> **加速度限制 (slew)**：默认只作用于 TeleOp，单位是“每秒功率变化量”；自动命令走 raw drive，天然绕过摇杆死区、曲线和 slew。
 
 ---
 
@@ -293,7 +296,7 @@ test/
 
 ```java
 DriveSubsystem drive = new DriveSubsystem(hardwareMap);
-drive.setSlewEnabled(false);            // 自动要精度，关加速度限制
+drive.setSlewEnabled(false);            // 可省略：自动命令已走 raw drive
 Odometry odo = new Odometry(hardwareMap);
 RobotIMU imu = new RobotIMU(hardwareMap);
 odo.setIMU(imu);                        // 航向用 IMU(更准)，位置用死轮
@@ -399,7 +402,7 @@ scheduler.whileHeld(g, GamepadEx.Button.B, someCommand);     // 按住期间运�
 
 FTC Dashboard 是电脑浏览器里的调试面板。机器人开热点后，开 **`http://192.168.43.1:8080/dash`**。
 
-**实时改参数**：`Constants` 标了 `@Config`，左边 Configuration 面板里就是它所有字段，改完**即时生效、不用重新部署**。现场调 PID / 容差 / 加速度限制神器。
+**实时改参数**：`Constants` 标了 `@Config`，左边 Configuration 面板里就是它的字段。控制循环每次读取的参数（例如容差、最大功率、slew rate）会即时生效；构造对象时快照的 PID、编码器换算、设备名和 IMU 安装方向需要重新 INIT 对应 OpMode。
 
 **实时看位姿**：用 [`DashboardField`](utils/DashboardField.java) 把机器人画在场地图上（圆 = 机器人，线 = 朝向）。调里程计、看自动路径全靠它：
 ```java
@@ -417,18 +420,19 @@ field.draw(odometry);                       // 画当前位姿
 
 [Pedro Pathing](https://pedropathing.com) 是成熟的开源路径跟随库——可以让机器人**沿平滑曲线**自动跑，比我们自己的点到点 `MoveToPosition` 更快更准、还能纠偏。**它和我们现有代码不冲突**：Pedro 管自动里的复杂路径，TeleOp / 命令框架 / 简单点到点照常用我们这套。
 
-> ⚠️ **验证说明**：Pedro 是从远程 maven 拉的大型外部库。本仓库的离线测试（`LogicTests` + stub 编译）**覆盖不到 Pedro**——它只能靠 **Android Studio 里 Gradle sync + 编译**验证，常数只能**上车标定**。
+> ⚠️ **验证说明**：Pedro API 已纳入 Gradle 编译验证，但路径常数仍只能在真车上标定。
 
 ### 已经帮你做好的
 - [`TeamCode/build.gradle`](build.gradle)：加了 Pedro maven 源 + 依赖 `com.pedropathing:ftc:2.1.2`、`com.pedropathing:telemetry:1.0.0`、`com.bylazar:fullpanels:1.0.12`。
 - [`build.common.gradle`](build.common.gradle)：`compileSdkVersion` 30 → 34（Pedro 2.x 要求）。
-- **配置包已原样拷好**：从官方 [Pedro-Pathing/Quickstart](https://github.com/Pedro-Pathing/Quickstart) 拷了 [`pedroPathing/Constants.java`](pedroPathing/Constants.java)（官方极简模板，含 `createFollower`）和 [`pedroPathing/Tuning.java`](pedroPathing/Tuning.java)（官方标定套件，是个叫 **"Tuning"** 的 OpMode），版本与 2.1.2 对齐。
+- [`pedroPathing/Constants.java`](pedroPathing/Constants.java) 已把四个驱动电机和三轮里程计接进 `FollowerBuilder`；[`pedroPathing/Tuning.java`](pedroPathing/Tuning.java) 是与 2.1.2 对齐的官方标定套件。
 
-> 这两个文件 import 了 Pedro 库，**Gradle sync 之前编译不了**（我的离线测试已排除它们）。sync 前报 `com.pedropathing` 找不到属正常。
+> Pedro 与本项目横移坐标符号不同，适配层已经转换 back pod 方向；不要绕过 `createFollower()` 重复配置。
+> 路径/位姿在两套代码间传递时使用 `PoseCoordinates`：本项目 `+Y=右`，Pedro `+Y=左`，因此 Y 会取反。
 
 ### 你要在 Android Studio + 机器上做的
-1. **Gradle sync**（蓝条点 "Sync Now"）把库拉下来；确认 `compileSdk 34` 生效（`File > Project Structure > Modules`，两个模块都设 34）。sync 完 `pedroPathing/` 就能编译了。
-2. **上车标定**（必须有机器人）：部署后跑 **"Tuning"** OpMode（group: Pedro Pathing），照官方 [tuning 文档](https://pedropathing.com/docs/pathing/tuning) 标：定位器 → 前进/横移/转向刻度 → 跟随器 PID。起点值可以用我们量过的 `TRACK_WIDTH` / `LATERAL_OFFSET` / 死轮端口（都在 `Constants`）。
+1. **Gradle sync**（蓝条点 "Sync Now"）并使用 Java 17；确认 `compileSdk 34` 生效。
+2. **上车标定**（必须有机器人）：部署后跑 **"Tuning"** OpMode，照官方 [tuning 文档](https://pedropathing.com/docs/pathing/tuning) 标：定位器 → 前进/横移/转向刻度 → 跟随器 PID。`TRACK_WIDTH`、`LATERAL_OFFSET`、端口名和方向会从共享 `Constants` 载入，但仍必须实测确认。
 
 ### 示例自动（配置标好后，存成 `pedroPathing/PedroAutoExample.java`）
 ```java
@@ -475,11 +479,15 @@ public class PedroAutoExample extends LinearOpMode {
 
 ## 11. 跑测试
 
-[`test/LogicTests.java`](test/LogicTests.java) 是**不需要硬件**的纯逻辑测试（带 `main()`），覆盖输入处理、编码器换算、里程计、坐标旋转、命令组、调度器并发/打断、手柄边沿/绑定等。改完逻辑跑一下能挡住大部分低级错误。
+`TeamCode/src/test/java` 是**不需要硬件**的 JUnit 测试，覆盖输入处理、里程计、坐标旋转、自动 raw drive、命令调度重入和并行 requirement 冲突；原有 `LogicTests` / `SimulationTests` 也已接进这套测试。
 
-在 Android Studio 里右键 `LogicTests` → Run（或用带 FTC SDK 的 classpath 跑 `main()`）。看到控制台打印 `LogicTests passed` 即通过。
+使用 Java 17 运行：
 
-> 注意：`pedroPathing/` 包不在这套测试里（它需要真 Pedro 库，只能 Gradle 编译验证）。
+```bash
+./gradlew :TeamCode:testDebugUnitTest :TeamCode:assembleDebug
+```
+
+GitHub Actions 也会对每次 push / pull request 自动执行相同检查。
 
 ---
 
@@ -493,7 +501,7 @@ public class PedroAutoExample extends LinearOpMode {
 | 里程计走直线距离不准 | `ODO_TICKS_PER_REVOLUTION` / `ODO_WHEEL_DIAMETER` 不对 |
 | 原地转圈 heading 不准 | `TRACK_WIDTH` 没量准；纯平移漂移则调 `LATERAL_OFFSET` |
 | 场地相对方向不对 / 转着转着歪 | `IMU_LOGO/USB_DIRECTION` 错，或开局忘了 `imu.reset()` |
-| 自动冲过头 / 到不了点 | PID：`KP` 太大→震荡过冲、太小→到不了；或自动忘了 `setSlewEnabled(false)` |
+| 自动冲过头 / 到不了点 | 分别检查 `TRANSLATION_*` / `HEADING_*`：`KP` 太大→震荡，太小→响应慢 |
 | 自动在终点反复抖 | 调 `POSITION_SETTLING_MS` / `POSITION_TOLERANCE` / `HEADING_TOLERANCE` |
 | 按键一下触发好多次 | 用 `GamepadEx.wasJustPressed`（第 8 节），别直接读 `gamepad1.a` |
 | Gradle sync 后仍报 `com.pedropathing` 找不到 | 检查 maven 源、依赖版本、`compileSdk 34`，再 sync；联网 |
@@ -515,5 +523,5 @@ public class PedroAutoExample extends LinearOpMode {
 | **heading（航向）** | 机器人面朝的角度（逆时针为正） |
 | **PID** | 闭环控制：根据误差自动调功率去够到目标 |
 | **field-centric / robot-centric** | 摇杆方向相对"场地" / 相对"车头" |
-| **slew rate** | 限制功率每循环最多变多少（防猛冲/打滑） |
+| **slew rate** | 限制功率每秒最多变多少（防猛冲/打滑，不受循环频率影响） |
 | **deadzone（死区）** | 摇杆轻微偏移忽略不计的范围 |

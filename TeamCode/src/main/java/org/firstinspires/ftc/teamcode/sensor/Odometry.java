@@ -22,7 +22,7 @@ import org.firstinspires.ftc.teamcode.utils.MathUtils;
  *       come from the IMU instead (drift-free), while the pods still provide position.</li>
  * </ul>
  *
- * <p>Coordinate frame: +X forward, +Y left/strafe, heading in radians CCW-positive.
+ * <p>Coordinate frame: +X forward, +Y right/strafe, heading in radians CCW-positive.
  * Units: inches.
  */
 public class Odometry {
@@ -106,16 +106,19 @@ public class Odometry {
             deltaHeading = (deltaRight - deltaLeft) / trackWidth;
         }
 
-        // Local movement: X forward, Y strafe. Remove the rotation-induced back-pod travel.
+        // Local movement: X forward, Y right. The perpendicular pod is mounted at an
+        // X offset from the rotation center. With CCW-positive heading, that point moves
+        // -offset * deltaHeading in the robot-right direction during a pure rotation.
         double deltaForwardLocal = (deltaLeft + deltaRight) / 2.0;
-        double deltaStrafeLocal = deltaBack - Constants.LATERAL_OFFSET * deltaHeading;
+        double deltaStrafeLocal = deltaBack + Constants.LATERAL_OFFSET * deltaHeading;
 
-        // Rotate the local displacement by the midpoint heading into the global frame.
+        // Rotate robot-frame (+forward, +right) motion into the field frame. Heading is
+        // CCW-positive, so a robot facing +90 degrees points toward field -Y.
         double midHeading = currentHeading + deltaHeading / 2.0;
         double cos = Math.cos(midHeading);
         double sin = Math.sin(midHeading);
-        currentX += deltaForwardLocal * cos - deltaStrafeLocal * sin;
-        currentY += deltaForwardLocal * sin + deltaStrafeLocal * cos;
+        currentX += deltaForwardLocal * cos + deltaStrafeLocal * sin;
+        currentY += -deltaForwardLocal * sin + deltaStrafeLocal * cos;
 
         currentHeading += deltaHeading;
         currentHeading = wrapRadians(currentHeading);

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import org.firstinspires.ftc.teamcode.subsystem.Subsystem;
@@ -16,19 +17,48 @@ import org.firstinspires.ftc.teamcode.subsystem.Subsystem;
 public class ParallelRaceGroup implements Command {
     private final List<Command> commands = new ArrayList<>();
     private boolean finished = false;
+    private boolean initialized = false;
 
     public ParallelRaceGroup(Command... commands) {
-        this.commands.addAll(Arrays.asList(commands));
+        addCommands(commands);
     }
 
     /** Fluent way to append more commands. */
     public ParallelRaceGroup addCommands(Command... toAdd) {
-        commands.addAll(Arrays.asList(toAdd));
+        if (initialized) {
+            throw new IllegalStateException("cannot add commands after the group is initialized");
+        }
+        Objects.requireNonNull(toAdd, "commands cannot be null");
+        List<Command> candidates = Arrays.asList(toAdd);
+        validateCanAdd(candidates);
+        commands.addAll(candidates);
         return this;
+    }
+
+    private void validateCanAdd(List<Command> candidates) {
+        Set<Command> seenCommands = new HashSet<>(commands);
+        Set<Subsystem> claimedRequirements = getRequirements();
+
+        for (Command command : candidates) {
+            Objects.requireNonNull(command, "parallel command cannot be null");
+            if (!seenCommands.add(command)) {
+                throw new IllegalArgumentException(
+                        "ParallelRaceGroup cannot contain the same command more than once");
+            }
+
+            for (Subsystem requirement : command.getRequirements()) {
+                if (!claimedRequirements.add(requirement)) {
+                    throw new IllegalArgumentException(
+                            "ParallelRaceGroup commands cannot share subsystem requirement: "
+                                    + requirement);
+                }
+            }
+        }
     }
 
     @Override
     public void initialize() {
+        initialized = true;
         finished = commands.isEmpty();
         for (Command command : commands) {
             command.initialize();

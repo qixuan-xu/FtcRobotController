@@ -13,7 +13,7 @@ public class TeleOpController {
     private final InputProcessor processor;
     private final DriveHardware driveHardware;
 
-    // Ramp limiters protect the drivetrain from sudden power jumps (see Constants.MAX_ACCELERATION).
+    // Time-based ramp limiters protect the drivetrain from sudden power jumps.
     private final SlewRateLimiter forwardLimiter = new SlewRateLimiter(Constants.MAX_ACCELERATION);
     private final SlewRateLimiter strafeLimiter = new SlewRateLimiter(Constants.MAX_ACCELERATION);
     private final SlewRateLimiter turnLimiter = new SlewRateLimiter(Constants.MAX_ACCELERATION);
@@ -43,21 +43,37 @@ public class TeleOpController {
         this.driveHardware = driveHardware;
     }
 
+    /**
+     * Applies driver-oriented input shaping, then sends a robot-relative command.
+     * Positive axes are forward, right strafe, and counter-clockwise turn.
+     */
     public double[] update(double forwardInput, double strafeInput, double turnInput) {
+        double[] inputs = processDriverInputs(forwardInput, strafeInput, turnInput);
+        return updateRaw(inputs[0], inputs[1], inputs[2]);
+    }
+
+    private double[] processDriverInputs(double forwardInput, double strafeInput, double turnInput) {
         double forward = processor.process(forwardInput);
         double strafe = processor.process(strafeInput);
         double turn = processor.process(turnInput);
-
         if (slewEnabled) {
             // Read the limit live so Dashboard tuning of MAX_ACCELERATION takes effect.
-            forwardLimiter.setMaxDelta(Constants.MAX_ACCELERATION);
-            strafeLimiter.setMaxDelta(Constants.MAX_ACCELERATION);
-            turnLimiter.setMaxDelta(Constants.MAX_ACCELERATION);
+            forwardLimiter.setRatePerSecond(Constants.MAX_ACCELERATION);
+            strafeLimiter.setRatePerSecond(Constants.MAX_ACCELERATION);
+            turnLimiter.setRatePerSecond(Constants.MAX_ACCELERATION);
             forward = forwardLimiter.calculate(forward);
             strafe = strafeLimiter.calculate(strafe);
             turn = turnLimiter.calculate(turn);
         }
+        return new double[]{forward, strafe, turn};
+    }
 
+    /**
+     * Sends a robot-relative chassis command without joystick deadzone, curve, or slew limiting.
+     * Use this path for autonomous controllers whose output is already conditioned.
+     * Positive axes are forward, right strafe, and counter-clockwise turn.
+     */
+    public double[] updateRaw(double forward, double strafe, double turn) {
         double[] powers = DriveMath.mecanum(forward, strafe, turn);
         if (driveHardware != null) {
             driveHardware.setPowers(powers);
@@ -65,12 +81,19 @@ public class TeleOpController {
         return powers;
     }
 
-    /**
-     * Enables/disables ramp limiting. Keep it ON for TeleOp (smooth, gear-friendly driving);
-     * turn it OFF for precise autonomous so PID output isn't slowed near the target.
-     */
+    /** Enables/disables ramp limiting for driver-shaped updates; raw updates always bypass it. */
     public void setSlewEnabled(boolean enabled) {
+        if (enabled && !slewEnabled) {
+            resetSlew();
+        }
         this.slewEnabled = enabled;
+    }
+
+    /** Restarts all driver ramp channels from zero. */
+    public void resetSlew() {
+        forwardLimiter.reset();
+        strafeLimiter.reset();
+        turnLimiter.reset();
     }
 
     /**
@@ -78,21 +101,28 @@ public class TeleOpController {
      * and rotated into the robot frame using the current heading.
      *
      * @param forwardInput field-relative forward (+ away from driver)
-     * @param strafeInput  field-relative strafe (+ left)
-     * @param turnInput    rotation
+     * @param strafeInput  field-relative strafe (+ right)
+     * @param turnInput    rotation (+ counter-clockwise)
      * @param headingRad   robot heading in radians, CCW-positive (e.g. from the IMU)
      * @return wheel powers in FL, FR, RL, RR order
      */
     public double[] updateFieldCentric(double forwardInput, double strafeInput,
                                        double turnInput, double headingRad) {
-        double[] robotFrame = DriveMath.rotateToRobotFrame(forwardInput, strafeInput, headingRad);
-        return update(robotFrame[0], robotFrame[1], turnInput);
+        // Shape the driver's FIELD-frame axes before rotation. Applying a nonlinear curve to the
+        // already-rotated axes would change the requested field direction.
+        double[] inputs = processDriverInputs(forwardInput, strafeInput, turnInput);
+        return updateFieldCentricRaw(inputs[0], inputs[1], inputs[2], headingRad);
+    }
+
+    /** Field-centric equivalent of {@link #updateRaw(double, double, double)}. */
+    public double[] updateFieldCentricRaw(double forward, double strafe, double turn,
+                                          double headingRad) {
+        double[] robotFrame = DriveMath.rotateToRobotFrame(forward, strafe, headingRad);
+        return updateRaw(robotFrame[0], robotFrame[1], turn);
     }
 
     public void stop() {
-        forwardLimiter.reset();
-        strafeLimiter.reset();
-        turnLimiter.reset();
+        resetSlew();
         if (driveHardware != null) {
             driveHardware.stop();
         }

@@ -16,7 +16,7 @@ import com.acmerobotics.dashboard.config.Config;
  *   <li>[必调] 里程计 pod 方向 ODO_*_REVERSED + 线数/轮径 ODO_TICKS/DIAMETER。</li>
  *   <li>[必调] IMU 安装方向 IMU_LOGO_DIRECTION / IMU_USB_DIRECTION。</li>
  *   <li>[必调] 设备名 *_NAME —— 必须和 Robot Controller 配置里的名字完全一致。</li>
- *   <li>[调优] PID DRIVE_KP/KI/KD、到位容差、死区/曲线、加速度限制。</li>
+ *   <li>[调优] 距离/平移/航向 PID、到位容差、死区/曲线、加速度限制。</li>
  * </ol>
  * 每一项在下方都有 [必调]/[调优] 标记。
  */
@@ -27,11 +27,20 @@ public final class Constants {
     private Constants() {}
 
     // ========== PID Control ==========
-    // [调优] 驱动电机PID系数（用于自动移动/定位控制）
+    // [调优] 单编码器距离控制 PID（MoveDistance）
     // 调法: 先只加 KP 到刚开始震荡, 再加 KD 压震荡, 最后视稳态误差加一点 KI。
     public static double DRIVE_KP = 0.8;        // Proportional gain (larger = faster response)
     public static double DRIVE_KI = 0.0;        // Integral gain (corrects steady-state error)
     public static double DRIVE_KD = 0.1;        // Derivative gain (dampens oscillation)
+
+    // [调优] 位姿控制必须把“英寸”和“角度”分开调，不能共用一套增益。
+    // Defaults intentionally preserve the old shared controller behavior; tune each group on-robot.
+    public static double TRANSLATION_KP = 0.8;   // MoveToPosition X/Y (inches)
+    public static double TRANSLATION_KI = 0.0;
+    public static double TRANSLATION_KD = 0.1;
+    public static double HEADING_KP = 0.8;       // MoveToPosition heading (degrees)
+    public static double HEADING_KI = 0.0;
+    public static double HEADING_KD = 0.1;
 
     // PID计算的输出限制（防止积分饱和）
     // Output limits prevent motor commands from exceeding [-1.0, 1.0]
@@ -52,7 +61,7 @@ public final class Constants {
     // 三轮死轮里程计参数，用于机器人位置追踪
     // [必调] 用卷尺实测，单位 inch。错了会直接导致定位/航向漂移。
     public static double TRACK_WIDTH = 14.2;       // 左右平行轮间距 (inch)
-    public static double LATERAL_OFFSET = -6.5;    // 后(横向)轮相对旋转中心的前后偏移 (inch)
+    public static double LATERAL_OFFSET = -6.5;    // 横向轮 X 偏移：中心前方为正，后方为负 (inch)
     public static double ROBOT_RADIUS = 7.1;       // 机器人半径 (inch)
 
     // [必调] 里程计死轮编码器的设备名 (必须和 Robot Controller 配置里的端口名完全一致)
@@ -98,9 +107,10 @@ public final class Constants {
 
     // ========== Movement Timing (移动时序) ==========
     public static long UPDATE_INTERVAL_MS = 10;    // 每个控制周期10毫秒 (参考值)
-    // [调优] 加速度限制：每个控制周期功率最多变化多少 (防打滑/护齿轮/防掉压)。越小越平顺但越肉。
-    public static double MAX_ACCELERATION = 0.05;  // 每个周期最多改变5%功率
-    public static boolean DRIVE_SLEW_ENABLED = true;  // TeleOp 建议开；自动里 DriveSubsystem.setSlewEnabled(false)
+    // [调优] 每秒允许的最大功率变化量；按真实 dt 计算，不受循环频率影响。
+    // 5.0 表示约 0.2 秒从 0 爬到满功率。
+    public static double MAX_ACCELERATION = 5.0;
+    public static boolean DRIVE_SLEW_ENABLED = true;  // 仅 TeleOp 路径使用；自动 raw drive 不受影响
 
     // ========== Robot Dimensions (机器人尺寸) ==========
     // 根据实际机器人更新这些值
@@ -121,7 +131,8 @@ public final class Constants {
     public static String IMU_USB_DIRECTION = "FORWARD";   // Hub 上 USB 口朝向
 
     // ========== Camera (摄像头安装位置) ==========
-    // X: forward, Y: left, Z: upward. Distances are inches; angles are degrees.
+    // Project frame: X forward, Y right, Z upward. Convert explicitly at vision APIs that use
+    // the FTC right-handed (+Y left) frame. Distances are inches; angles are degrees.
     public static double CAMERA_X_OFFSET = 0.0;
     public static double CAMERA_Y_OFFSET = 0.0;
     public static double CAMERA_Z_OFFSET = 0.0;

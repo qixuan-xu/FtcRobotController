@@ -10,7 +10,7 @@ import org.firstinspires.ftc.teamcode.sensor.Odometry;
  * Draws the robot pose on the FTC Dashboard field overlay (and graphs x/y/heading).
  *
  * <p>Open the dashboard at {@code http://192.168.43.1:8080/dash} while connected to the robot's
- * Wi-Fi. The field uses inches with the same convention as {@link Odometry}: +X forward, +Y left.
+ * Wi-Fi. The field uses inches with the same convention as {@link Odometry}: +X forward, +Y right.
  * This is the single most useful tool for tuning odometry and, later, autonomous paths.
  *
  * <pre>
@@ -67,7 +67,8 @@ public class DashboardField {
         canvas.strokeCircle(x, y, radius);
         // Heading indicator line.
         double noseX = x + radius * Math.cos(headingRad);
-        double noseY = y + radius * Math.sin(headingRad);
+        // In our +Y-right coordinate frame, a positive (CCW) heading points toward -Y.
+        double noseY = y - radius * Math.sin(headingRad);
         canvas.strokeLine(x, y, noseX, noseY);
     }
 }

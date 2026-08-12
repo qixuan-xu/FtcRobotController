@@ -36,14 +36,15 @@ public class DefaultDriveCommand implements Command {
 
     @Override
     public void initialize() {
-        // Nothing to set up.
+        drive.resetTeleOpSlew();
     }
 
     @Override
     public void execute() {
         double forward = -gamepad.left_stick_y; // stick up is negative
         double strafe = gamepad.left_stick_x;
-        double turn = gamepad.right_stick_x;
+        // Gamepad X is positive to the right (clockwise); drive convention is CCW-positive.
+        double turn = -gamepad.right_stick_x;
 
         if (imu != null) {
             drive.driveFieldCentric(forward, strafe, turn, imu.getHeadingRadians());

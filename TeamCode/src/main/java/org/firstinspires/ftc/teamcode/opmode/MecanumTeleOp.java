@@ -37,7 +37,7 @@ public class MecanumTeleOp extends LinearOpMode {
         while (opModeIsActive()) {
             double forward = -gamepad1.left_stick_y; // stick up is negative, so negate
             double strafe = gamepad1.left_stick_x;
-            double turn = gamepad1.right_stick_x;
+            double turn = -gamepad1.right_stick_x; // drive turn is CCW-positive
 
             double[] powers = drive.drive(forward, strafe, turn);
 

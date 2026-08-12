@@ -9,6 +9,7 @@ import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.utils.MathUtils;
 import org.firstinspires.ftc.teamcode.sensor.Odometry;
 import org.firstinspires.ftc.teamcode.control.PID;
+import org.firstinspires.ftc.teamcode.hardware.DriveMath;
 
 /**
  * Command to move robot to a target pose (x, y, heading) using odometry feedback.
@@ -52,9 +53,12 @@ public class MoveToPositionCommand implements Command {
         this.targetHeading = targetHeading;
         this.timeoutMs = timeoutMs;
 
-        this.pidX = new PID();
-        this.pidY = new PID();
-        this.pidHeading = new PID();
+        this.pidX = new PID(Constants.TRANSLATION_KP, Constants.TRANSLATION_KI,
+                Constants.TRANSLATION_KD);
+        this.pidY = new PID(Constants.TRANSLATION_KP, Constants.TRANSLATION_KI,
+                Constants.TRANSLATION_KD);
+        this.pidHeading = new PID(Constants.HEADING_KP, Constants.HEADING_KI,
+                Constants.HEADING_KD);
     }
 
     @Override
@@ -117,20 +121,19 @@ public class MoveToPositionCommand implements Command {
         double fieldVy = pidY.update(targetY, currentY, dt);
         double turn = (targetHeading != -999) ? pidHeading.update(errorHeading, 0.0, dt) : 0.0;
 
-        // Rotate the field-frame command into the ROBOT frame (rotate by -heading)
-        // so the drivetrain drives toward the target regardless of orientation.
-        double headingRad = odometry.getHeading();
-        double cos = Math.cos(headingRad);
-        double sin = Math.sin(headingRad);
-        double forward = fieldVx * cos + fieldVy * sin;
-        double strafe = -fieldVx * sin + fieldVy * cos;
+        // Both odometry and drivetrain use +X forward, +Y right and CCW-positive heading.
+        double[] robotFrame = DriveMath.rotateToRobotFrame(
+                fieldVx, fieldVy, odometry.getHeading());
+        double forward = robotFrame[0];
+        double strafe = robotFrame[1];
 
         // Clamp values
         forward = MathUtils.clamp(forward, -1.0, 1.0);
         strafe = MathUtils.clamp(strafe, -1.0, 1.0);
         turn = MathUtils.clamp(turn, -1.0, 1.0);
 
-        drive.drive(forward, strafe, turn);
+        // PID output is already conditioned; joystick shaping would distort it.
+        drive.driveRaw(forward, strafe, turn);
     }
 
     @Override
@@ -140,7 +143,7 @@ public class MoveToPositionCommand implements Command {
 
     @Override
     public void end(boolean interrupted) {
-        drive.drive(0, 0, 0); // Always stop motors
+        drive.stop(); // Always stop motors immediately.
     }
 
     @Override

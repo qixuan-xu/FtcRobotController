@@ -11,11 +11,24 @@ import org.firstinspires.ftc.teamcode.utils.MathUtils;
 
 public class DriveMath {
 
+    /**
+     * Converts a robot-relative chassis command into wheel powers.
+     *
+     * <p>The coordinate convention used throughout the drive code is:
+     * <ul>
+     *   <li>{@code forward > 0}: robot forward</li>
+     *   <li>{@code strafe > 0}: robot right</li>
+     *   <li>{@code turn > 0}: counter-clockwise (left turn)</li>
+     * </ul>
+     * Motor direction configuration is expected to make positive power move each wheel forward.
+     *
+     * @return normalized powers in FL, FR, RL, RR order
+     */
     public static double[] mecanum(double forward, double strafe, double turn) {
-        double frontLeft = forward + strafe + turn;
-        double frontRight = forward - strafe - turn;
-        double backLeft = forward - strafe + turn;
-        double backRight = forward + strafe - turn;
+        double frontLeft = forward + strafe - turn;
+        double frontRight = forward - strafe + turn;
+        double backLeft = forward - strafe - turn;
+        double backRight = forward + strafe + turn;
 
         double max = MathUtils.normalize(frontLeft, frontRight, backLeft, backRight);
 
@@ -35,15 +48,15 @@ public class DriveMath {
      * intended field direction regardless of which way the robot is facing.
      *
      * @param fieldForward field-relative forward (+ away from driver)
-     * @param fieldStrafe  field-relative strafe (+ left)
+     * @param fieldStrafe  field-relative strafe (+ right)
      * @param headingRad   robot heading in radians, CCW-positive
      * @return {@code [robotForward, robotStrafe]}
      */
     public static double[] rotateToRobotFrame(double fieldForward, double fieldStrafe, double headingRad) {
         double cos = Math.cos(headingRad);
         double sin = Math.sin(headingRad);
-        double robotForward = fieldForward * cos + fieldStrafe * sin;
-        double robotStrafe = -fieldForward * sin + fieldStrafe * cos;
+        double robotForward = fieldForward * cos - fieldStrafe * sin;
+        double robotStrafe = fieldForward * sin + fieldStrafe * cos;
         return new double[]{robotForward, robotStrafe};
     }
 }

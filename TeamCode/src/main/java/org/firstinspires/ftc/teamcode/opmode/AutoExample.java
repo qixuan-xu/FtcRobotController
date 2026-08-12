@@ -27,7 +27,7 @@ public class AutoExample extends LinearOpMode {
     @Override
     public void runOpMode() {
         DriveSubsystem drive = new DriveSubsystem(hardwareMap);
-        drive.setSlewEnabled(false); // precise stops in auto: don't ramp-limit PID output
+        drive.setSlewEnabled(false); // harmless compatibility setting; auto commands use raw drive
         Odometry odometry = new Odometry(hardwareMap);
         RobotIMU imu = new RobotIMU(hardwareMap);
         odometry.setIMU(imu); // drift-free heading, pods for position

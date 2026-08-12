@@ -28,7 +28,7 @@ public class MoveSpeedTimeCommand implements Command {
      * @param speed movement speed (0.0 to 1.0)
      * @param time time to move in seconds
      * @param direction direction to move (0-360 degrees, 0=forward, 90=right, 180=backward, 270=left)
-     * @param turn turn speed while moving (-1.0 to 1.0, only affects yaw)
+     * @param turn turn speed while moving (-1.0 to 1.0, positive = counter-clockwise)
      */
     public MoveSpeedTimeCommand(DriveSubsystem drive, double speed, double time,
                                double direction, double turn) {
@@ -61,7 +61,7 @@ public class MoveSpeedTimeCommand implements Command {
         double forward = Math.cos(directionRad) * speed;
         double strafe = Math.sin(directionRad) * speed;
 
-        drive.drive(forward, strafe, turn);
+        drive.driveRaw(forward, strafe, turn);
     }
 
     @Override
@@ -71,7 +71,7 @@ public class MoveSpeedTimeCommand implements Command {
 
     @Override
     public void end(boolean interrupted) {
-        drive.drive(0, 0, 0); // Always stop motors
+        drive.stop(); // Always stop motors immediately.
     }
 
     @Override
