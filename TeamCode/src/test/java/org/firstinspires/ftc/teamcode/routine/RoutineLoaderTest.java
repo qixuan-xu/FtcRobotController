@@ -68,6 +68,17 @@ public class RoutineLoaderTest {
     }
 
     @Test
+    public void numericHeadingsAreNormalizedAndNeverMeanKeepHeading() throws Exception {
+        // -999 is MoveToPositionCommand's internal "keep heading" marker; as a number it is 81°.
+        LoadedRoutine routine = load(routine(
+                "{\"type\":\"moveTo\",\"x\":0,\"y\":0,\"heading\":-999}",
+                "{\"type\":\"moveTo\",\"x\":0,\"y\":0,\"heading\":270}"));
+
+        assertEquals("走到 (0, 0) 朝向 81°，不限时", routine.stepDescriptions.get(0));
+        assertEquals("走到 (0, 0) 朝向 -90°，不限时", routine.stepDescriptions.get(1));
+    }
+
+    @Test
     public void unknownActionNamesTheStepAndListsRegisteredActions() {
         context.addAction("clawOpen", () -> new InstantCommand(null));
 

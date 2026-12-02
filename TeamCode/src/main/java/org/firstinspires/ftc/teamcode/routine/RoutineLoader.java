@@ -12,6 +12,7 @@ import org.firstinspires.ftc.teamcode.command.ParallelRaceGroup;
 import org.firstinspires.ftc.teamcode.command.SequentialCommandGroup;
 import org.firstinspires.ftc.teamcode.command.WaitCommand;
 import org.firstinspires.ftc.teamcode.utils.Constants;
+import org.firstinspires.ftc.teamcode.utils.MathUtils;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -169,7 +170,9 @@ public final class RoutineLoader {
             double x = requireNumber(step, "x", path);
             double y = requireNumber(step, "y", path);
             boolean keepHeading = !step.has("heading") || step.isNull("heading");
-            double heading = keepHeading ? KEEP_HEADING : requireNumber(step, "heading", path);
+            // Normalize so no numeric heading (e.g. -999 = 81°) can collide with KEEP_HEADING.
+            double heading = keepHeading ? KEEP_HEADING
+                    : MathUtils.normalizeAngle(requireNumber(step, "heading", path));
             double timeout = optNumber(step, "timeout", 0.0, path);
             if (timeout < 0.0) {
                 throw new RoutineException(path + "：timeout 不能是负数");
