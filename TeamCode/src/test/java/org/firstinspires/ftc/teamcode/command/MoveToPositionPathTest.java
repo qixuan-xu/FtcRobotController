@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import org.firstinspires.ftc.teamcode.control.TeleOpController;
+import org.firstinspires.ftc.teamcode.hardware.DriveMath;
 import org.firstinspires.ftc.teamcode.sensor.Encoder;
 import org.firstinspires.ftc.teamcode.sensor.Odometry;
 import org.firstinspires.ftc.teamcode.subsystem.DriveSubsystem;
@@ -32,7 +33,7 @@ public class MoveToPositionPathTest {
         command.execute();
 
         assertEquals(2.0, controller.forward / controller.strafe, 1e-6);
-        assertEquals(1.0, Math.hypot(controller.forward, controller.strafe), 1e-6);
+        assertEquals("saturated: the strongest wheel runs at full power", 1.0, maxWheel(), 1e-6);
     }
 
     @Test
@@ -54,6 +55,34 @@ public class MoveToPositionPathTest {
     }
 
     @Test
+    public void maxMotorPowerAlsoCapsTurning() {
+        double old = Constants.MAX_MOTOR_POWER;
+        try {
+            Constants.MAX_MOTOR_POWER = 0.5;
+
+            // Pure turn in place: heading PID saturates at 1.0 but must be held to 0.5.
+            MoveToPositionCommand turnOnly = new MoveToPositionCommand(
+                    drive, odometry, 0.0, 0.0, 90.0, 0);
+            turnOnly.initialize();
+            turnOnly.execute();
+            assertEquals(0.5, Math.abs(controller.turn), 1e-6);
+
+            // Driving and turning together: no wheel may exceed the cap either.
+            MoveToPositionCommand driveAndTurn = new MoveToPositionCommand(
+                    drive, odometry, 30.0, 10.0, 90.0, 0);
+            driveAndTurn.initialize();
+            driveAndTurn.execute();
+            double[] wheels = DriveMath.mecanum(controller.forward, controller.strafe, controller.turn);
+            for (double wheel : wheels) {
+                assertTrue("wheel power " + wheel, Math.abs(wheel) <= 0.5 + 1e-9);
+            }
+            assertEquals(3.0, controller.forward / controller.strafe, 1e-6); // still aimed at target
+        } finally {
+            Constants.MAX_MOTOR_POWER = old;
+        }
+    }
+
+    @Test
     public void passThroughDrivesAtFullSpeedStraightAtTheTarget() {
         MoveToPositionCommand command = new MoveToPositionCommand(
                 drive, odometry, 10.0, 10.0, MoveToPositionCommand.KEEP_HEADING, 0)
@@ -63,8 +92,9 @@ public class MoveToPositionPathTest {
         command.execute();
 
         assertFalse(command.isFinished());
-        assertEquals(Math.sqrt(0.5), controller.forward, 1e-6);
-        assertEquals(Math.sqrt(0.5), controller.strafe, 1e-6);
+        assertEquals(controller.forward, controller.strafe, 1e-9);   // straight at 45°
+        assertTrue(controller.forward > 0.0);
+        assertEquals("no braking: full power", 1.0, maxWheel(), 1e-6);
     }
 
     @Test
@@ -114,11 +144,21 @@ public class MoveToPositionPathTest {
         }
     }
 
+    /** Largest wheel power the last command produced. */
+    private double maxWheel() {
+        double max = 0.0;
+        for (double wheel : DriveMath.mecanum(controller.forward, controller.strafe, controller.turn)) {
+            max = Math.max(max, Math.abs(wheel));
+        }
+        return max;
+    }
+
     private static final class CapturingController extends TeleOpController {
         int rawCalls;
         int stops;
         double forward;
         double strafe;
+        double turn;
 
         CapturingController() {
             super(0.0, 1.0);
@@ -129,6 +169,7 @@ public class MoveToPositionPathTest {
             rawCalls++;
             this.forward = forward;
             this.strafe = strafe;
+            this.turn = turn;
             return super.updateRaw(forward, strafe, turn);
         }
 

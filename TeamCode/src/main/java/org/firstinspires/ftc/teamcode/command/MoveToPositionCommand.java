@@ -9,6 +9,7 @@ import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.utils.MathUtils;
 import org.firstinspires.ftc.teamcode.sensor.Odometry;
 import org.firstinspires.ftc.teamcode.control.PID;
+import org.firstinspires.ftc.teamcode.control.TeleOpController;
 import org.firstinspires.ftc.teamcode.hardware.DriveMath;
 
 /**
@@ -16,7 +17,8 @@ import org.firstinspires.ftc.teamcode.hardware.DriveMath;
  *
  * <p><b>Straight line.</b> The X and Y PID outputs are treated as one field-relative vector and
  * scaled down together when it is longer than {@link Constants#MAX_MOTOR_POWER}, so the robot
- * always heads straight at the target. (Clamping X and Y separately would saturate both at full
+ * always heads straight at the target. The final command (turning included) is then scaled so no
+ * wheel exceeds MAX_MOTOR_POWER. (Clamping X and Y separately would saturate both at full
  * power and send the robot off at 45° first, then straight along the remaining axis.)
  *
  * <p><b>Stop point (default).</b> Only declares itself finished once it has stayed within
@@ -200,11 +202,24 @@ public class MoveToPositionCommand implements Command {
         strafe = MathUtils.clamp(strafe, -1.0, 1.0);
         turn = MathUtils.clamp(turn, -1.0, 1.0);
 
+        // MAX_MOTOR_POWER caps the whole command, turning included. On a mecanum drive the
+        // strongest wheel gets |forward| + |strafe| + |turn| (strafe after the STRAFE_MULTIPLIER
+        // that updateRaw applies), so scale all three together. At the default of 1.0 this is
+        // exactly the normalization DriveMath does anyway.
+        double wheelMax = Math.abs(forward)
+                + Math.abs(strafe) * TeleOpController.strafeMultiplier() + Math.abs(turn);
+        if (wheelMax > maxPower) {
+            double scale = maxPower / wheelMax;
+            forward *= scale;
+            strafe *= scale;
+            turn *= scale;
+        }
+
         // PID output is already conditioned; joystick shaping would distort it.
         drive.driveRaw(forward, strafe, turn);
     }
 
-    /** Translation speed cap in (0, 1], read live so Dashboard changes apply immediately. */
+    /** Power cap in (0, 1] for this command, read live so Dashboard changes apply immediately. */
     private static double maxTranslationPower() {
         double max = Math.abs(Constants.MAX_MOTOR_POWER);
         return (max > 0.0 && max <= 1.0) ? max : 1.0;

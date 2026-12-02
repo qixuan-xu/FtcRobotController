@@ -40,10 +40,10 @@ public class RoutineLoaderTest {
 
         assertEquals("示例：走方形", routine.name);
         assertEquals(0.0, routine.startX, EPSILON);
-        assertEquals(5, routine.stepDescriptions.size());
+        assertEquals(7, routine.stepDescriptions.size());
         assertEquals("走到 (24, 0) 朝向 0°，超时 3s", routine.stepDescriptions.get(0));
         assertEquals("等待 0.3s", routine.stepDescriptions.get(1));
-        assertEquals(4, routine.waypoints.size()); // start + three targets
+        assertEquals(5, routine.waypoints.size()); // start + four corners of the square
         assertTrue(routine.command.getRequirements().contains(drive));
     }
 

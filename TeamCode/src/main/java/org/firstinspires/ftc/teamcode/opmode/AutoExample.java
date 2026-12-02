@@ -40,9 +40,11 @@ public class AutoExample extends LinearOpMode {
         Command routine = new SequentialCommandGroup(
                 move.moveToPosition(odometry, 24, 0, 0, 3000),    // forward 24"
                 new WaitCommand(0.3),
-                move.moveToPosition(odometry, 24, 24, 90, 3000),  // strafe + turn
+                move.moveToPosition(odometry, 24, 24, 90, 3000),  // right 24" while turning to 90°
                 new WaitCommand(0.3),
-                move.moveToPosition(odometry, 0, 0, 0, 4000),     // return home
+                move.moveToPosition(odometry, 0, 24, 90, 3000),   // back 24"
+                new WaitCommand(0.3),
+                move.moveToPosition(odometry, 0, 0, 0, 3000),     // left 24" home, turn back to 0°
                 new InstantCommand(() -> telemetry.addLine("Routine complete"))
         );
 

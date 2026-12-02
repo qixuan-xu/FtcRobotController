@@ -28,8 +28,8 @@ import org.json.JSONObject;
  *   "name": "Red left",
  *   "start": { "x": -63, "y": 0, "heading": 0 },
  *   "steps": [
- *     { "type": "moveTo", "x": -24, "y": 0, "heading": 90, "timeout": 3 },  // heading null = keep
- *     { "type": "moveTo", "x": 0, "y": 24, "pass": true },                   // pass-through point
+ *     { "type": "moveTo", "x": 0, "y": 24, "pass": true },                   // pass-through point...
+ *     { "type": "moveTo", "x": -24, "y": 0, "heading": 90, "timeout": 3 },  // ...then a moveTo; heading null = keep
  *     { "type": "wait", "seconds": 0.5 },
  *     { "type": "action", "name": "clawOpen" },                              // see RoutineActions
  *     { "type": "parallel", "mode": "all",  "steps": [ ... ] },              // all must finish
