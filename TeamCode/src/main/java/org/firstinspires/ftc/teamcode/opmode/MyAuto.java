@@ -31,6 +31,7 @@ public class MyAuto extends LinearOpMode {
         odo.setIMU(imu);                          // 航向用 IMU（更准）
         Move move = new Move(drive);
         CommandScheduler scheduler = new CommandScheduler();
+        scheduler.register(odo);                  // 里程计每圈自动更新（等待时也不断）
 
         // 你的动作序列（TODO: 改成你要走的点 / 加机构动作）
         Command routine = new SequentialCommandGroup(

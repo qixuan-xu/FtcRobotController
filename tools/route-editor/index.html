@@ -1,0 +1,681 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- PAGE START -->
+<title>路线编辑器</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a drive-team tool, used at the pit table
+   IDEA the FTC field itself: 6×6 grey foam tiles inside black walls, red/blue alliance colours
+   PICTURE the field at full height with the route, robot footprints, predicted path and a playable robot
+   COLOUR white ground, near-black ink, tile grey; alliance blue for the route, alliance red for start/selection
+   TYPE Archivo wide 800 for the title, Archivo for everything else
+   LAYOUT laptop: field left at full height, inspector + step list right; phone: title, field, inspector, list */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111214);--ink:light-dark(#141414,#ececec);--mute:light-dark(#5b5d62,#a4a7ad);--line:light-dark(#dcdcd8,#2c2f33);--panel:light-dark(#f4f4f2,#18191c);--tile:light-dark(#d5d5d1,#393c40);--seam:light-dark(#bcbcb7,#2a2c30);--wall:light-dark(#1b1b1b,#a9acb2);--red:light-dark(#d1001b,#ff5a68);--blue:light-dark(#0057b8,#61a8ff);--warn:light-dark(#9a5200,#ffb547)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Archivo",system-ui,sans-serif;overflow-x:clip}
+.app{min-height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding-block:12px;padding-left:max(2.5vw,16px,env(safe-area-inset-left,0px));padding-right:max(2.5vw,16px,env(safe-area-inset-right,0px));border-bottom:3px solid var(--ink)}
+h1{margin:0 8px 0 0;font-size:clamp(26px,3vw,34px);font-weight:800;font-stretch:115%;letter-spacing:-.02em;line-height:1.05}
+.namebox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1 1 360px}
+.namebox input{font:inherit;font-size:16px;padding:7px 10px;border:1.5px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+#name{flex:1 1 180px;font-weight:700}
+.file{display:flex;align-items:center;gap:4px;color:var(--mute);white-space:nowrap}
+#file{width:150px}
+.tools{display:flex;flex-wrap:wrap;gap:6px}
+.btn{font:inherit;font-weight:600;min-height:40px;padding:6px 12px;border:1.5px solid var(--ink);border-radius:6px;background:var(--bg);color:var(--ink);cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--panel)}.btn:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:1px}
+.btn:disabled{opacity:.35;cursor:default}
+.btn.go{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.sm{min-height:32px;padding:3px 9px;font-size:13px;border-width:1px}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,410px);min-height:0}
+.stage{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:8px;min-height:0;padding:12px 12px 10px max(2.5vw,16px,env(safe-area-inset-left,0px))}
+.fig{position:relative;min-height:360px;touch-action:none}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;user-select:none}
+.bar{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:13px;color:var(--mute)}
+.meter{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:14px}
+.meter i{display:block;width:120px;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.meter i b{display:block;height:100%;background:var(--blue)}
+.meter.over i b{background:var(--red)}
+#hover{font-variant-numeric:tabular-nums;min-width:11em}
+aside{overflow:auto;background:var(--panel);border-left:1px solid var(--line);padding:14px max(16px,env(safe-area-inset-right,0px)) 28px 16px}
+section{margin-bottom:18px}
+h2{font-size:17px;font-weight:800;font-stretch:110%;margin:0 0 8px}
+h3{font-size:16px;margin:0 0 8px}
+#insp{background:var(--bg);border:1.5px solid var(--ink);border-radius:8px;padding:12px}
+#insp label{display:block;margin-top:8px;font-size:13px;color:var(--mute)}
+#insp label.chk{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:15px}
+#insp input:not([type=checkbox]),#insp select,textarea{display:block;width:100%;margin-top:3px;font:inherit;font-size:16px;padding:7px 9px;border:1.5px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+#insp input[type=checkbox]{width:20px;height:20px;margin:0}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+.hint{font-size:13px;color:var(--mute);margin:8px 0 0}
+.issue{font-size:13px;margin:8px 0 0;padding:6px 8px;border-radius:6px;background:color-mix(in srgb,var(--warn) 12%,transparent);color:var(--ink)}
+.issue.err{background:color-mix(in srgb,var(--red) 14%,transparent)}
+.adds{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+ol{list-style:none;margin:0;padding:0}
+.row{border:1px solid var(--line);border-radius:7px;background:var(--bg);margin-bottom:6px;cursor:pointer}
+.row>.line{display:grid;grid-template-columns:2.6em minmax(0,1fr) auto;gap:4px 8px;align-items:center;padding:7px 8px}
+.row.on>.line{box-shadow:inset 4px 0 0 var(--red)}
+.row .n{font-weight:800;font-variant-numeric:tabular-nums;text-align:right}
+.row .what b{font-weight:700;margin-right:4px}
+.row .what small{display:block;color:var(--mute);font-size:13px}
+.row .est{font-size:13px;color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+.row .ops{grid-column:2/4;display:flex;gap:4px;justify-content:flex-end}
+.row:not(.on) .ops{display:none}
+.row .ops button{font:inherit;font-size:13px;min-width:34px;min-height:30px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink);cursor:pointer}
+.row.bad{border-color:var(--red)}.row.warnrow{border-color:var(--warn)}
+.kids{margin:0 8px 8px 2.6em;padding-left:8px;border-left:3px solid var(--blue)}
+.addin{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0 8px 8px calc(2.6em + 11px);font-size:13px;color:var(--mute)}
+.startrow .n{color:var(--red)}
+.out{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+code{font-size:13px;overflow-wrap:anywhere;background:var(--bg);padding:1px 4px;border-radius:4px}
+details{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
+summary{cursor:pointer;font-weight:700;padding:4px 0}
+textarea{font-family:ui-monospace,Menlo,monospace!important;font-size:13px!important;min-height:180px;resize:vertical}
+.params{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;font-size:13px;color:var(--mute)}
+.params input{display:block;width:100%;font:inherit;font-size:16px;padding:5px 8px;border:1.5px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+#toast{min-height:1.4em;font-size:13px;color:var(--blue)}#toast.err{color:var(--red)}
+.drop{outline:4px dashed var(--blue);outline-offset:-8px}
+.tile{fill:var(--tile);stroke:var(--seam);stroke-width:1px;vector-effect:non-scaling-stroke}
+.wall{fill:none;stroke:var(--wall);stroke-width:4px;vector-effect:non-scaling-stroke}
+.tick{fill:var(--mute)}
+.leg{fill:none;stroke:var(--ink);stroke-opacity:.4;stroke-width:1.5px;stroke-dasharray:6 5;vector-effect:non-scaling-stroke}
+.trace{fill:none;stroke:var(--blue);stroke-width:2.5px;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.ghost rect{fill:var(--blue);fill-opacity:.07;stroke:var(--blue);stroke-opacity:.5;stroke-width:1.2px;vector-effect:non-scaling-stroke}
+.ghost path{fill:none;stroke:var(--blue);stroke-opacity:.6;stroke-width:1.5px;vector-effect:non-scaling-stroke}
+.ghost.keep rect{stroke-dasharray:4 3}
+.ghost.on rect{fill-opacity:.16;stroke-opacity:1;stroke-width:2px}
+.startbot rect{fill:var(--red);fill-opacity:.2;stroke:var(--red);stroke-width:2px;vector-effect:non-scaling-stroke}
+.startbot path{fill:none;stroke:var(--red);stroke-width:2px;vector-effect:non-scaling-stroke}
+.mk{cursor:grab}.mk circle{fill:var(--bg);stroke:var(--blue);stroke-width:2px;vector-effect:non-scaling-stroke}
+.mk text{fill:var(--ink);font-weight:800;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.mk.on circle{fill:var(--blue)}.mk.on text{fill:#fff}
+.mk.bad circle{stroke:var(--red)}
+.mk.st circle{stroke:var(--red)}.mk.st.on circle{fill:var(--red)}
+.hline{stroke:var(--red);stroke-width:1.5px;vector-effect:non-scaling-stroke}
+.handle{fill:var(--red);stroke:var(--bg);stroke-width:2px;vector-effect:non-scaling-stroke;cursor:grab}
+.note{fill:var(--ink);font-weight:600}
+.play rect{fill:var(--ink);fill-opacity:.8}.play path{fill:none;stroke:var(--bg);stroke-width:2.5px;vector-effect:non-scaling-stroke}
+svg text{paint-order:stroke;stroke:var(--bg);stroke-width:3px}
+.mk text{stroke:none}
+@media(min-width:901px){html,body{height:100%}.app{height:100%}}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}.stage{padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}.fig{min-height:0;aspect-ratio:1/1}aside{border-left:0;border-top:1px solid var(--line);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+<header>
+  <h1>路线编辑器</h1>
+  <div class="namebox">
+    <input id="name" aria-label="路线名称" placeholder="路线名称">
+    <span class="file"><input id="file" aria-label="文件名" spellcheck="false">.json</span>
+  </div>
+  <div class="tools">
+    <button class="btn" id="new" title="清空，从起点重新开始（可撤销）">新建</button>
+    <label class="btn" for="pick">导入文件</label>
+    <input type="file" id="pick" accept=".json,application/json" hidden>
+    <button class="btn" id="undo" title="撤销 (Ctrl/⌘+Z)">撤销</button>
+    <button class="btn" id="redo" title="重做 (Ctrl/⌘+Shift+Z)">重做</button>
+    <button class="btn go" id="play">▶ 预览</button>
+  </div>
+</header>
+<main>
+  <div class="stage">
+    <div class="fig" id="fig"><svg id="field" viewBox="-84 -84 168 168" preserveAspectRatio="xMidYMid meet" role="img" aria-label="场地与路线"><g id="static"></g><g id="pl" class="play" visibility="hidden"></g></svg></div>
+    <div class="bar">
+      <span class="meter" id="meter"></span>
+      <span id="hover">把鼠标移到场地上看坐标</span>
+      <span>点空地加点 · 拖点移动 · 拖红色小圆点转向 · Shift 不吸附 · 方向键微调 · Q/E 转 15°</span>
+    </div>
+  </div>
+  <aside>
+    <section><div id="insp"></div></section>
+    <section>
+      <h2>步骤</h2>
+      <div class="adds">
+        <button class="btn sm" data-add="moveTo">+ 走到</button>
+        <button class="btn sm" data-add="wait">+ 等待</button>
+        <button class="btn sm" data-add="action">+ 动作</button>
+        <button class="btn sm" data-add="parallel">+ 同时执行</button>
+      </div>
+      <ol id="list"></ol>
+      <p class="hint">新步骤加在选中步骤后面。↑ +X 是机器人朝 0° 时的前方，→ +Y 是右边，角度逆时针为正，单位英寸。蓝色实线是按简化物理模型预测的轨迹。</p>
+    </section>
+    <section>
+      <h2>导出到机器人</h2>
+      <div class="out">
+        <button class="btn go sm" id="copy">复制 JSON</button>
+        <button class="btn sm" id="download" hidden>下载 .json</button>
+      </div>
+      <div id="toast" role="status" aria-live="polite"></div>
+      <p class="hint">存成 <code id="dest"></code>，在 Android Studio 里部署，然后在驱动站选 <b>Routine Auto（选路线）</b>，用 dpad ↑↓ 选中它。临时试跑可以不重新编译：<code>adb push 文件 /sdcard/FIRST/routines/</code></p>
+      <details>
+        <summary>JSON 文本（可以粘贴进来导入）</summary>
+        <textarea id="json" spellcheck="false" aria-label="路线 JSON"></textarea>
+        <div class="out" style="margin-top:6px"><button class="btn sm" id="fromtext">用文本框里的 JSON 替换路线</button></div>
+      </details>
+      <details>
+        <summary>动作名单</summary>
+        <p class="hint">和 <code>RoutineActions.java</code> 里 <code>addAction("名字", …)</code> 的名字保持一致，一行一个。编辑“动作”步骤时可以从这里选。</p>
+        <textarea id="acts" style="min-height:90px" spellcheck="false" aria-label="动作名单"></textarea>
+      </details>
+      <details>
+        <summary>预览参数（只影响预测，不写进文件）</summary>
+        <div class="params" id="params"></div>
+        <p class="hint">PID 默认值和 <code>Constants.java</code> 一样；最大速度按 312 rpm、96 mm 轮的真车估计。改了 Constants 就在这里同步。</p>
+      </details>
+    </section>
+  </aside>
+</main>
+</div>
+<script>
+{
+const KEY = 'ftc-route-editor-v1';
+const F = 72;
+const SIM0 = {vmax: 50, strafe: 0.85, wmax: 200, kp: 0.8, kd: 0.1, hkp: 0.8, hkd: 0.1, tol: 0.5, htol: 2, settle: 0.15, len: 18, wid: 16.5};
+const PARAMS = [['vmax', '最大速度 in/s'], ['wmax', '最大转速 °/s'], ['strafe', '横移效率 0–1'], ['kp', 'TRANSLATION_KP'], ['kd', 'TRANSLATION_KD'], ['hkp', 'HEADING_KP'], ['hkd', 'HEADING_KD'], ['tol', 'POSITION_TOLERANCE'], ['htol', 'HEADING_TOLERANCE'], ['settle', '稳定时间 s'], ['len', '车长 in'], ['wid', '车宽 in']];
+const TYPES = {moveTo: '走到', wait: '等待', action: '动作', parallel: '同时执行'};
+const SAMPLE = {name: '示例：绕场一圈', file: 'sample_loop', start: {x: -62, y: -24, heading: 0}, steps: [
+  {type: 'moveTo', x: -36, y: -24, heading: 0, timeout: 3},
+  {type: 'wait', seconds: 0.3},
+  {type: 'moveTo', x: -12, y: 24, heading: -90, timeout: 4, note: '边走边转，车头朝右'},
+  {type: 'parallel', mode: 'race', note: '走过去，但最多给 2.5 秒', steps: [
+    {type: 'moveTo', x: 30, y: 24, heading: -90, timeout: 0},
+    {type: 'wait', seconds: 2.5}]},
+  {type: 'moveTo', x: -62, y: -24, heading: 0, timeout: 5, note: '回起点'}]};
+
+const $ = s => document.querySelector(s);
+const svg = $('#field'), stat = $('#static'), pl = $('#pl');
+const esc = v => String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const clamp = (v, a = -1, b = 1) => Math.max(a, Math.min(b, v));
+const wrap = d => ((d + 180) % 360 + 360) % 360 - 180;
+const r2 = v => Math.round(v * 100) / 100;
+const fm = v => String(r2(v));
+const clone = o => JSON.parse(JSON.stringify(o));
+let uid = 0;
+const nid = () => 's' + (++uid);
+const addIds = steps => { for (const s of steps) { s.id = nid(); if (s.type === 'parallel') addIds(s.steps || (s.steps = [])); } return steps; };
+
+let doc, actions = [], sim = {...SIM0}, sel = 'start', hist = [], fut = [];
+let S = null, W = null, V = [], drag = null, typing = false, playing = null, k = 1;
+
+/* ---------- model ---------- */
+function locate(id, list = doc.steps, parent = null) {
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    if (s.id === id) return {s, list, i, parent};
+    if (s.type === 'parallel') { const r = locate(id, s.steps, s); if (r) return r; }
+  }
+  return null;
+}
+const poseOf = id => id === 'start' ? doc.start : (locate(id) || {}).s;
+function plainStep(s) {
+  const o = {type: s.type};
+  if (s.type === 'moveTo') { o.x = r2(s.x); o.y = r2(s.y); o.heading = s.heading == null ? null : r2(s.heading); o.timeout = r2(s.timeout || 0); }
+  else if (s.type === 'wait') o.seconds = r2(s.seconds);
+  else if (s.type === 'action') o.name = s.name || '';
+  else { o.mode = s.mode; o.steps = s.steps.map(plainStep); }
+  if (s.note) o.note = s.note;
+  return o;
+}
+const plain = d => ({name: d.name, file: d.file, start: {x: r2(d.start.x), y: r2(d.start.y), heading: r2(d.start.heading)}, steps: d.steps.map(plainStep)});
+function exportText() {
+  const p = plain(doc);
+  const line = (s, ind) => {
+    if (s.type !== 'parallel') return ind + JSON.stringify(s);
+    const {steps, ...rest} = s;
+    return ind + JSON.stringify(rest).slice(0, -1) + ',"steps":[\n' + steps.map(c => line(c, ind + '  ')).join(',\n') + '\n' + ind + ']}';
+  };
+  return '{\n  "format": "ftc-routine",\n  "version": 1,\n  "name": ' + JSON.stringify(p.name || '') + ',\n  "start": ' + JSON.stringify(p.start) +
+    ',\n  "steps": [\n' + p.steps.map(s => line(s, '    ')).join(',\n') + '\n  ]\n}\n';
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify({doc: plain(doc), actions, sim})); } catch (e) {} }
+function pushHist() { hist.push(JSON.stringify(doc)); if (hist.length > 120) hist.shift(); fut = []; }
+function commit(fn) { pushHist(); fn(); refresh(); save(); }
+function undo() { if (!hist.length) return; fut.push(JSON.stringify(doc)); doc = JSON.parse(hist.pop()); if (!poseOf(sel) && !locate(sel)) sel = 'start'; refresh(); save(); }
+function redo() { if (!fut.length) return; hist.push(JSON.stringify(doc)); doc = JSON.parse(fut.pop()); if (!poseOf(sel) && !locate(sel)) sel = 'start'; refresh(); save(); }
+
+/* ---------- route walk: labels, poses ---------- */
+function walk() {
+  const poses = [], labels = {}, after = {};
+  let cur = {x: doc.start.x, y: doc.start.y, h: doc.start.heading}, lastId = 'start';
+  const visit = (list, prefix) => list.forEach((s, i) => {
+    const lab = prefix ? prefix + '.' + (i + 1) : String(i + 1);
+    labels[s.id] = lab;
+    if (s.type === 'moveTo') {
+      const keep = s.heading == null, h = keep ? cur.h : s.heading;
+      cur = {x: s.x, y: s.y, h}; lastId = s.id;
+      poses.push({id: s.id, label: lab, x: s.x, y: s.y, h, keep});
+    } else if (s.type === 'parallel') visit(s.steps, lab);
+    else (after[lastId] = after[lastId] || []).push(s.type === 'wait' ? '等 ' + fm(s.seconds) + 's' : (s.name || '动作'));
+  });
+  visit(doc.steps, '');
+  return {poses, labels, after, end: cur};
+}
+
+/* ---------- simulation: mirrors MoveToPositionCommand + the command groups ---------- */
+function simulate() {
+  const P = sim, dt = 0.02, r = {x: doc.start.x, y: doc.start.y, h: doc.start.heading, vf: 0, vs: 0, w: 0, cmd: [0, 0, 0]};
+  const info = {};
+  let t = 0;
+  const begin = c => { c.init(); info[c.s.id] = {t0: t}; };
+  const finish = (c, cut) => {
+    const i = info[c.s.id];
+    if (i && i.t1 == null) { i.t1 = t; i.to = !!c.to; i.cut = !!cut; }
+    if (c.kids) c.kids.forEach((kid, j) => { if (!c.k || !c.k[j]) finish(kid, true); });
+  };
+  const make = s => {
+    if (s.type === 'moveTo') return {s, init() { this.t0 = t; this.st = -1; this.fin = false; this.to = false; this.le = [0, 0, 0]; },
+      exec() {
+        if (s.timeout > 0 && t - this.t0 >= s.timeout) { this.fin = true; this.to = true; return; }
+        const keep = s.heading == null, ex = s.x - r.x, ey = s.y - r.y, eh = keep ? 0 : wrap(s.heading - r.h);
+        if (Math.abs(ex) < P.tol && Math.abs(ey) < P.tol && Math.abs(eh) < P.htol) {
+          if (this.st < 0) this.st = t;
+          if (t - this.st >= P.settle) { this.fin = true; return; }
+        } else this.st = -1;
+        const d = [(ex - this.le[0]) / dt, (ey - this.le[1]) / dt, (eh - this.le[2]) / dt];
+        this.le = [ex, ey, eh];
+        const vx = clamp(P.kp * ex + P.kd * d[0]), vy = clamp(P.kp * ey + P.kd * d[1]), tu = keep ? 0 : clamp(P.hkp * eh + P.hkd * d[2]);
+        const hr = r.h * Math.PI / 180, c = Math.cos(hr), sn = Math.sin(hr);
+        r.cmd = [clamp(vx * c - vy * sn), clamp(vx * sn + vy * c), tu];
+      }, done() { return this.fin; }};
+    if (s.type === 'wait') return {s, init() { this.t0 = t; }, exec() {}, done() { return t - this.t0 >= s.seconds - 1e-9; }};
+    if (s.type === 'action') return {s, init() {}, exec() {}, done() { return true; }};
+    const kids = (s.steps || []).map(make);
+    return {s, kids, init() { this.k = kids.map(() => false); kids.forEach(begin); },
+      exec() { kids.forEach((c, j) => { if (this.k[j]) return; c.exec(); if (c.done()) { this.k[j] = true; finish(c); } }); },
+      done() { return !kids.length || (s.mode === 'race' ? this.k.some(Boolean) : this.k.every(Boolean)); }};
+  };
+  const top = doc.steps.map(make), samples = [[0, r.x, r.y, r.h, 0]];
+  let idx = 0;
+  if (top.length) begin(top[0]);
+  while (idx < top.length && t < 90) {
+    r.cmd = [0, 0, 0];
+    const c = top[idx];
+    c.exec();
+    if (c.done()) { finish(c); idx++; if (idx < top.length) begin(top[idx]); }
+    const [f0, s0, w0] = r.cmd;
+    const FL = f0 + s0 - w0, FR = f0 - s0 + w0, BL = f0 - s0 - w0, BR = f0 + s0 + w0;
+    const m = Math.max(1, Math.abs(FL), Math.abs(FR), Math.abs(BL), Math.abs(BR));
+    const a = 1 - Math.exp(-dt / 0.12);
+    r.vf += ((FL + FR + BL + BR) / 4 / m * P.vmax - r.vf) * a;
+    r.vs += ((FL - FR - BL + BR) / 4 / m * P.vmax * P.strafe - r.vs) * a;
+    r.w += ((-FL + FR - BL + BR) / 4 / m * P.wmax - r.w) * a;
+    const hr = r.h * Math.PI / 180;
+    r.x += (r.vf * Math.cos(hr) + r.vs * Math.sin(hr)) * dt;
+    r.y += (-r.vf * Math.sin(hr) + r.vs * Math.cos(hr)) * dt;
+    r.h = wrap(r.h + r.w * dt);
+    t += dt;
+    samples.push([t, r.x, r.y, r.h, Math.min(idx, top.length - 1)]);
+  }
+  return {samples, info, total: t, capped: idx < top.length};
+}
+
+/* ---------- checks: the same rules RoutineLoader enforces, plus warnings ---------- */
+const countMoves = s => s.type === 'moveTo' ? 1 : s.type === 'parallel' ? s.steps.reduce((n, c) => n + countMoves(c), 0) : 0;
+function validate() {
+  const out = [];
+  const visit = (list, guarded) => list.forEach(s => {
+    if (s.type === 'moveTo') {
+      if (Math.abs(s.x) > F || Math.abs(s.y) > F) out.push([s.id, 'warn', '目标点在场地外']);
+      const i = S.info[s.id];
+      if (i && i.to) out.push([s.id, 'warn', '预计 ' + fm(s.timeout) + ' 秒内到不了，超时后会直接做下一步']);
+      else if (!(s.timeout > 0) && !guarded) out.push([s.id, 'warn', '不限时：万一被挡住会一直卡在这一步']);
+    } else if (s.type === 'action') {
+      if (!s.name) out.push([s.id, 'err', '动作没填名字']);
+      else if (!actions.includes(s.name)) out.push([s.id, 'warn', '“' + s.name + '”不在动作名单里；机器人上没登记的话 INIT 会报错']);
+    } else if (s.type === 'parallel') {
+      if (!s.steps.length) out.push([s.id, 'err', '同时执行组是空的']);
+      if (countMoves(s) > 1) out.push([s.id, 'err', '组里有两个“走到”：底盘不能同时去两个地方，机器人会拒绝这个文件']);
+      visit(s.steps, s.mode === 'race' && s.steps.some(c => c.type === 'wait'));
+    }
+  });
+  visit(doc.steps, false);
+  if (!doc.steps.length) out.push([null, 'err', '还没有步骤：在场地上点一下，加第一个点']);
+  if (S.capped) out.push([null, 'warn', '预测超过 90 秒还没跑完，检查是否有不限时又到不了的点']);
+  else if (S.total > 30) out.push([null, 'warn', '预计 ' + S.total.toFixed(1) + ' 秒，超过自动阶段的 30 秒']);
+  return out;
+}
+
+/* ---------- drawing ---------- */
+const P2 = (x, y) => [y, -x];
+function robot(x, y, h, cls, extra = '') {
+  const [cx, cy] = P2(x, y), L = sim.len, Wd = sim.wid, n = Math.min(4, L / 4);
+  return `<g class="${cls}" ${extra} transform="translate(${cx} ${cy}) rotate(${-h})"><rect x="${-Wd / 2}" y="${-L / 2}" width="${Wd}" height="${L}" rx="1.5"/><path d="M${-n} ${-L / 2 + n}L0 ${-L / 2 + 0.6}L${n} ${-L / 2 + n}"/></g>`;
+}
+function renderField() {
+  const px = v => v * k;
+  let g = '';
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) g += `<rect class="tile" x="${-F + 24 * j}" y="${-F + 24 * i}" width="24" height="24"/>`;
+  g += `<rect class="wall" x="${-F}" y="${-F}" width="${2 * F}" height="${2 * F}"/>`;
+  const fs = px(13);
+  for (let v = -72; v <= 72; v += 24) {
+    g += `<text class="tick" x="${v}" y="${F + px(16)}" font-size="${fs}" text-anchor="middle">${v}</text>`;
+    g += `<text class="tick" x="${-F - px(6)}" y="${-v}" font-size="${fs}" text-anchor="end" dominant-baseline="central">${v}</text>`;
+  }
+  g += `<text class="tick" x="${F}" y="${F + px(16)}" font-size="${fs}" text-anchor="start" dx="${px(18)}">Y→</text>`;
+  g += `<text class="tick" x="${-F - px(6)}" y="${-F - px(10)}" font-size="${fs}" text-anchor="end">↑X</text>`;
+  const pts = [[doc.start.x, doc.start.y], ...W.poses.map(p => [p.x, p.y])].map(p => P2(p[0], p[1]).join(',')).join(' ');
+  g += `<polyline class="leg" points="${pts}"/>`;
+  const tr = S.samples.filter((_, i) => i % 2 === 0 || i === S.samples.length - 1).map(s => P2(s[1], s[2]).map(v => v.toFixed(2)).join(',')).join(' ');
+  g += `<polyline class="trace" points="${tr}"/>`;
+  W.poses.forEach(p => { g += robot(p.x, p.y, p.h, 'ghost' + (p.keep ? ' keep' : '') + (p.id === sel ? ' on' : '')); });
+  g += robot(doc.start.x, doc.start.y, doc.start.heading, 'startbot');
+  const bad = new Set(V.filter(v => v[1] === 'err').map(v => v[0]));
+  const R = px(13);
+  const mark = (id, x, y, lab, cls) => {
+    const [cx, cy] = P2(x, y);
+    let s = `<g class="mk ${cls}${id === sel ? ' on' : ''}${bad.has(id) ? ' bad' : ''}" data-id="${id}"><circle cx="${cx}" cy="${cy}" r="${R}"/><text x="${cx}" y="${cy}" font-size="${px(lab.length > 2 ? 11 : 13)}">${esc(lab)}</text></g>`;
+    if (W.after[id]) s += `<text class="note" x="${cx + R + px(4)}" y="${cy + R + px(10)}" font-size="${px(13)}">${esc(W.after[id].join(' · '))}</text>`;
+    return s;
+  };
+  g += mark('start', doc.start.x, doc.start.y, '起', 'st');
+  W.poses.forEach(p => { g += mark(p.id, p.x, p.y, p.label, ''); });
+  const sp = sel === 'start' ? {x: doc.start.x, y: doc.start.y, h: doc.start.heading} : W.poses.find(p => p.id === sel);
+  if (sp) {
+    const d = sim.len / 2 + px(22), hr = sp.h * Math.PI / 180;
+    const [ax, ay] = P2(sp.x, sp.y), [bx, by] = P2(sp.x + d * Math.cos(hr), sp.y - d * Math.sin(hr));
+    g += `<line class="hline" x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}"/><circle class="handle" data-h="${sel}" cx="${bx}" cy="${by}" r="${px(9)}"/>`;
+  }
+  stat.innerHTML = g;
+  pl.innerHTML = robot(0, 0, 0, '').replace(/^<g class="" transform="[^"]*">|<\/g>$/g, '');
+}
+function renderList() {
+  const est = id => { const i = S.info[id]; return i && i.t1 != null ? (i.t1 - i.t0).toFixed(1) + ' s' + (i.cut ? ' 被停' : i.to ? ' 超时' : '') : ''; };
+  const sum = s => s.type === 'moveTo' ? `(${fm(s.x)}, ${fm(s.y)}) ${s.heading == null ? '朝向不变' : fm(s.heading) + '°'} · ${s.timeout > 0 ? '超时 ' + fm(s.timeout) + 's' : '不限时'}`
+    : s.type === 'wait' ? fm(s.seconds) + ' 秒' : s.type === 'action' ? (s.name || '（没填名字）') : s.mode === 'race' ? '任一完成就停' : '全部完成才继续';
+  const ops = `<span class="ops"><button data-op="up" aria-label="上移">↑</button><button data-op="down" aria-label="下移">↓</button><button data-op="dup" aria-label="复制">复制</button><button data-op="del" aria-label="删除">删除</button></span>`;
+  const row = s => {
+    const iss = V.filter(v => v[0] === s.id), lab = W.labels[s.id];
+    const cls = (s.id === sel ? ' on' : '') + (iss.some(v => v[1] === 'err') ? ' bad' : iss.length ? ' warnrow' : '');
+    let h = `<li class="row${cls}" data-sel="${s.id}"><div class="line"><span class="n">${lab}</span><span class="what"><b>${TYPES[s.type]}</b>${esc(sum(s))}${s.note ? `<small>${esc(s.note)}</small>` : ''}</span><span class="est">${est(s.id)}</span>${ops}</div>`;
+    if (s.type === 'parallel') h += `<ol class="kids">${s.steps.map(row).join('')}</ol><div class="addin">组里加：${['moveTo', 'wait', 'action'].map(t => `<button class="btn sm" data-add="${t}" data-into="${s.id}">+ ${TYPES[t]}</button>`).join('')}</div>`;
+    return h + '</li>';
+  };
+  const st = doc.start;
+  $('#list').innerHTML = `<li class="row startrow${sel === 'start' ? ' on' : ''}" data-sel="start"><div class="line"><span class="n">起</span><span class="what"><b>起点</b>(${fm(st.x)}, ${fm(st.y)}) ${fm(st.heading)}°</span><span class="est"></span></div></li>` + doc.steps.map(row).join('');
+}
+function renderInspector() {
+  const box = $('#insp');
+  const num = (key, label, val, step = 1, min = '') => `<label>${label}<input type="number" id="f-${key}" data-k="${key}" step="${step}" ${min !== '' ? `min="${min}"` : ''} value="${r2(val)}" inputmode="decimal"></label>`;
+  const issues = id => V.filter(v => v[0] === id).map(v => `<p class="issue ${v[1]}">${esc(v[2])}</p>`).join('');
+  if (sel === 'start') {
+    box.innerHTML = `<h3>起点</h3><div class="grid2">${num('x', 'X（英寸）', doc.start.x)}${num('y', 'Y（英寸）', doc.start.y)}</div>${num('heading', '朝向（度，逆时针为正）', doc.start.heading, 5)}<p class="hint">比赛时把机器人摆在这里、车头朝这个方向，再按 ▶。在场地上直接拖红色的“起”，拖小圆点转向。</p>`;
+    return;
+  }
+  const L = locate(sel);
+  if (!L) { sel = 'start'; renderInspector(); return; }
+  const s = L.s;
+  let h = `<h3>${W.labels[s.id]}. ${TYPES[s.type]}</h3>`;
+  if (s.type === 'moveTo') {
+    h += `<div class="grid2">${num('x', 'X（英寸）', s.x)}${num('y', 'Y（英寸）', s.y)}</div><label class="chk"><input type="checkbox" id="f-keep" ${s.heading == null ? 'checked' : ''}>朝向保持不变</label>`;
+    h += `<div class="grid2">${s.heading == null ? '<span></span>' : num('heading', '朝向（度）', s.heading, 5)}${num('timeout', '超时（秒，0 = 不限时）', s.timeout || 0, 0.5, 0)}</div>`;
+  } else if (s.type === 'wait') h += num('seconds', '等待（秒）', s.seconds, 0.1, 0);
+  else if (s.type === 'action') h += `<label>动作名<input id="f-name" list="actlist" value="${esc(s.name || '')}" autocomplete="off" spellcheck="false"></label><datalist id="actlist">${actions.map(a => `<option value="${esc(a)}">`).join('')}</datalist><p class="hint">要和 RoutineActions.java 里登记的名字一字不差（区分大小写）。</p>`;
+  else h += `<label>什么时候算完成<select id="f-mode"><option value="all"${s.mode === 'all' ? ' selected' : ''}>全部完成才继续</option><option value="race"${s.mode === 'race' ? ' selected' : ''}>任一完成就停（常配一个“等待”当超时）</option></select></label><p class="hint">组里最多一个“走到”；其它步骤（等待、机构动作）和它同时进行。</p>`;
+  h += `<label>备注<input id="f-note" value="${esc(s.note || '')}" placeholder="可选，只给人看"></label>` + issues(s.id);
+  box.innerHTML = h;
+}
+function renderStatus() {
+  const tot = S.total, over = tot > 30 || S.capped;
+  $('#meter').className = 'meter' + (over ? ' over' : '');
+  $('#meter').innerHTML = `<i><b style="width:${Math.min(100, tot / 30 * 100)}%"></b></i>${playing ? '▶ ' + playing.t.toFixed(1) + ' s / ' : '预计 '}${tot.toFixed(1)} s / 30 s`;
+  $('#undo').disabled = !hist.length;
+  $('#redo').disabled = !fut.length;
+  $('#play').textContent = playing ? '■ 停止' : '▶ 预览';
+  $('#name').value === doc.name || document.activeElement === $('#name') || ($('#name').value = doc.name);
+  $('#file').value === doc.file || document.activeElement === $('#file') || ($('#file').value = doc.file);
+  $('#dest').textContent = 'TeamCode/src/main/assets/routines/' + (doc.file || 'route') + '.json';
+  if (document.activeElement !== $('#json')) $('#json').value = exportText();
+  if (document.activeElement !== $('#acts')) $('#acts').value = actions.join('\n');
+}
+function recompute() { W = walk(); S = simulate(); V = validate(); }
+function refresh() {
+  recompute(); renderField(); renderList(); renderStatus();
+  if (!$('#insp').contains(document.activeElement)) renderInspector();
+}
+
+/* ---------- editing ---------- */
+const snapP = (v, free) => free ? r2(v) : Math.round(v);
+const snapH = (v, free) => free ? Math.round(v) : Math.round(v / 5) * 5;
+function insert(step, into) {
+  if (into) { const g = locate(into); if (g) { g.s.steps.push(step); sel = step.id; return; } }
+  const L = sel !== 'start' && locate(sel);
+  if (L) L.list.splice(L.i + 1, 0, step); else doc.steps.push(step);
+  sel = step.id;
+}
+function lastPose() { const p = W.poses.find(q => q.id === sel) || W.end; return p; }
+function newStep(type, at) {
+  const s = {type, id: nid()};
+  if (type === 'moveTo') {
+    const from = lastPose(), x = at ? at.x : from.x + 12, y = at ? at.y : from.y;
+    const dist = Math.hypot(x - from.x, y - from.y);
+    Object.assign(s, {x, y, heading: Math.round(from.h), timeout: Math.max(2, Math.ceil((dist / (sim.vmax * 0.6) + 1) * 2) / 2)});
+  } else if (type === 'wait') s.seconds = 0.5;
+  else if (type === 'action') s.name = actions[0] || '';
+  else { s.mode = 'all'; s.steps = []; }
+  return s;
+}
+function op(id, what) {
+  const L = locate(id);
+  if (!L) return;
+  commit(() => {
+    const {list, i} = L;
+    if (what === 'up' && i > 0) [list[i - 1], list[i]] = [list[i], list[i - 1]];
+    else if (what === 'down' && i < list.length - 1) [list[i + 1], list[i]] = [list[i], list[i + 1]];
+    else if (what === 'dup') { const c = clone(L.s); delete c.id; c.id = nid(); if (c.type === 'parallel') addIds(c.steps); list.splice(i + 1, 0, c); sel = c.id; }
+    else if (what === 'del') { list.splice(i, 1); sel = (list[i] || list[i - 1] || L.parent || {id: 'start'}).id; }
+  });
+}
+function toField(e) {
+  const pt = svg.createSVGPoint();
+  pt.x = e.clientX; pt.y = e.clientY;
+  const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+  return {x: -p.y, y: p.x};
+}
+svg.addEventListener('pointerdown', e => {
+  if (playing) stopPlay();
+  const t = e.target.closest('[data-id],[data-h]'), p = toField(e);
+  if (t && t.dataset.h) drag = {mode: 'rot', id: t.dataset.h};
+  else if (t && t.dataset.id) {
+    const o = poseOf(t.dataset.id);
+    sel = t.dataset.id;
+    drag = {mode: 'move', id: sel, ox: p.x - o.x, oy: p.y - o.y, cx: e.clientX, cy: e.clientY};
+    refresh();
+  } else if (Math.abs(p.x) <= F && Math.abs(p.y) <= F) drag = {mode: 'add', p, cx: e.clientX, cy: e.clientY};
+  else return;
+  svg.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+svg.addEventListener('pointermove', e => {
+  const p = toField(e);
+  $('#hover').textContent = Math.abs(p.x) <= F + 6 && Math.abs(p.y) <= F + 6 ? `X ${p.x.toFixed(1)}  Y ${p.y.toFixed(1)}` : '把鼠标移到场地上看坐标';
+  if (!drag || drag.mode === 'add') return;
+  if (drag.mode === 'move' && !drag.moved && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 3) return;
+  if (!drag.moved) { pushHist(); drag.moved = true; }
+  const o = poseOf(drag.id);
+  if (!o) return;
+  if (drag.mode === 'move') { o.x = snapP(p.x - drag.ox, e.shiftKey); o.y = snapP(p.y - drag.oy, e.shiftKey); }
+  else o.heading = snapH(Math.atan2(-(p.y - o.y), p.x - o.x) * 180 / Math.PI, e.shiftKey);
+  refresh();
+});
+svg.addEventListener('pointerup', e => {
+  if (!drag) return;
+  if (drag.mode === 'add' && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 5) {
+    const at = {x: snapP(drag.p.x, e.shiftKey), y: snapP(drag.p.y, e.shiftKey)};
+    commit(() => insert(newStep('moveTo', at)));
+  } else if (drag.moved) { save(); renderInspector(); }
+  drag = null;
+});
+svg.addEventListener('pointercancel', () => { drag = null; });
+document.addEventListener('click', e => {
+  const add = e.target.closest('[data-add]');
+  if (add) { const s = newStep(add.dataset.add); commit(() => insert(s, add.dataset.into)); return; }
+  const o = e.target.closest('[data-op]');
+  const row = e.target.closest('[data-sel]');
+  if (o && row) { op(row.dataset.sel, o.dataset.op); return; }
+  if (row && row.dataset.sel !== sel) { sel = row.dataset.sel; refresh(); renderInspector(); }
+});
+const insp = $('#insp');
+insp.addEventListener('input', e => {
+  const el = e.target, tg = sel === 'start' ? doc.start : (locate(sel) || {}).s;
+  if (!tg) return;
+  if (!typing) { pushHist(); typing = true; }
+  if (el.id === 'f-keep') { tg.heading = el.checked ? null : Math.round((W.poses.find(p => p.id === sel) || W.end).h); recompute(); renderInspector(); }
+  else if (el.dataset.k) { const v = parseFloat(el.value); if (isFinite(v)) tg[el.dataset.k] = el.min !== '' ? Math.max(+el.min, v) : v; }
+  else if (el.id === 'f-name') tg.name = el.value.trim();
+  else if (el.id === 'f-mode') tg.mode = el.value;
+  else if (el.id === 'f-note') tg.note = el.value;
+  recompute(); renderField(); renderList(); renderStatus(); save();
+});
+insp.addEventListener('focusout', () => { typing = false; setTimeout(() => { if (!insp.contains(document.activeElement)) renderInspector(); }, 0); });
+$('#name').addEventListener('input', e => { doc.name = e.target.value; save(); renderStatus(); });
+$('#file').addEventListener('input', e => { doc.file = e.target.value.replace(/[^\w\-]/g, '_'); save(); renderStatus(); });
+$('#file').addEventListener('change', e => { e.target.value = doc.file; });
+$('#new').onclick = () => commit(() => { doc = {name: '新路线', file: 'new_route', start: clone(doc.start), steps: []}; sel = 'start'; });
+$('#undo').onclick = undo;
+$('#redo').onclick = redo;
+document.addEventListener('keydown', e => {
+  const inForm = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName || ''), mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
+  if (mod && (key === 'z' || key === 'y')) { if (inForm) return; e.preventDefault(); (key === 'y' || e.shiftKey) ? redo() : undo(); return; }
+  if (inForm || mod) return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && sel !== 'start') { e.preventDefault(); op(sel, 'del'); return; }
+  const o = poseOf(sel);
+  if (!o || (sel !== 'start' && o.type !== 'moveTo')) return;
+  const d = e.shiftKey ? 6 : 1, mv = {ArrowUp: [d, 0], ArrowDown: [-d, 0], ArrowRight: [0, d], ArrowLeft: [0, -d]}[e.key];
+  if (mv) { e.preventDefault(); commit(() => { o.x = r2(o.x + mv[0]); o.y = r2(o.y + mv[1]); }); }
+  else if (key === 'q' || key === 'e') { const base = o.heading == null ? (W.poses.find(p => p.id === sel) || W.end).h : o.heading; commit(() => { o.heading = wrap(Math.round(base + (key === 'q' ? 15 : -15))); }); }
+});
+
+/* ---------- preview playback ---------- */
+function stopPlay() { if (!playing) return; cancelAnimationFrame(playing.raf); playing = null; pl.setAttribute('visibility', 'hidden'); renderStatus(); }
+$('#play').onclick = () => {
+  if (playing) { stopPlay(); return; }
+  const t0 = performance.now(), smp = S.samples;
+  playing = {t: 0};
+  pl.setAttribute('visibility', 'visible');
+  const tick = now => {
+    if (!playing) return;
+    const t = Math.min((now - t0) / 1000, S.total), s = smp[Math.min(smp.length - 1, Math.round(t / 0.02))];
+    const [cx, cy] = P2(s[1], s[2]);
+    pl.setAttribute('transform', `translate(${cx} ${cy}) rotate(${-s[3]})`);
+    playing.t = t;
+    renderStatus();
+    if (t < S.total) playing.raf = requestAnimationFrame(tick);
+    else setTimeout(stopPlay, 600);
+  };
+  playing.raf = requestAnimationFrame(tick);
+};
+
+/* ---------- import / export ---------- */
+let toastTimer;
+function toast(msg, err) { const t = $('#toast'); t.textContent = msg; t.className = err ? 'err' : ''; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.textContent = ''; }, 6000); }
+function importText(text, fname) {
+  let o;
+  try { o = JSON.parse(text); } catch (e) { toast('不是合法的 JSON：' + e.message, true); return; }
+  if (!o || typeof o !== 'object') { toast('文件内容不对', true); return; }
+  if (o.format && o.format !== 'ftc-routine') { toast('这不是路线文件（format 不是 ftc-routine）', true); return; }
+  if (!Array.isArray(o.steps)) { toast('文件里没有 steps', true); return; }
+  const fix = s => {
+    if (!s || !TYPES[s.type]) throw new Error('不认识的步骤类型：' + (s && s.type));
+    const n = {type: s.type, id: nid()};
+    if (s.type === 'moveTo') Object.assign(n, {x: +s.x || 0, y: +s.y || 0, heading: s.heading == null ? null : +s.heading || 0, timeout: +s.timeout || 0});
+    else if (s.type === 'wait') n.seconds = +s.seconds || 0;
+    else if (s.type === 'action') n.name = String(s.name || '');
+    else { n.mode = s.mode === 'race' ? 'race' : 'all'; n.steps = (s.steps || []).map(fix); }
+    if (s.note) n.note = String(s.note);
+    return n;
+  };
+  let steps;
+  try { steps = o.steps.map(fix); } catch (e) { toast(e.message, true); return; }
+  const st = o.start || {};
+  commit(() => {
+    doc = {name: String(o.name || ''), file: (fname || doc.file || 'route').replace(/\.json$/i, '').replace(/[^\w\-]/g, '_'), start: {x: +st.x || 0, y: +st.y || 0, heading: +st.heading || 0}, steps};
+    sel = 'start';
+  });
+  toast('已导入' + (fname ? ' ' + fname : '') + '（可撤销）');
+}
+const readFile = f => f.text().then(t => importText(t, f.name)).catch(() => toast('读不了这个文件', true));
+$('#pick').addEventListener('change', e => { const f = e.target.files[0]; if (f) readFile(f); e.target.value = ''; });
+$('#fromtext').onclick = () => importText($('#json').value);
+$('#copy').onclick = () => {
+  const text = exportText();
+  const fallback = () => { const ta = $('#json'); ta.closest('details').open = true; ta.value = text; ta.focus(); ta.select(); toast('浏览器不让自动复制：已在下面全选，按 Ctrl/⌘+C 复制', true); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => toast('已复制。在 Android Studio 里新建 ' + (doc.file || 'route') + '.json 粘贴进去')).catch(fallback);
+  else fallback();
+};
+// Opened as a local file: a normal browser download. Published on claude.ai: the page runs in a
+// sandbox that blocks plain downloads, so ask the viewer through the `downloads` capability.
+const sandboxed = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+let saver = null;
+$('#download').hidden = sandboxed;
+if (sandboxed && window.claude && window.claude.use) {
+  window.claude.use('downloads').then(d => { saver = d; $('#download').hidden = !d; }).catch(() => {});
+}
+$('#download').onclick = () => {
+  const name = (doc.file || 'route') + '.json';
+  if (saver) {
+    saver.save({filename: name, data: exportText()}).then(() => toast('已保存 ' + name)).catch(e => {
+      const code = e && e.code;
+      if (code === 'declined') return;
+      if (code === 'rate_limited') { toast('已经有一个保存窗口开着，稍后再试', true); return; }
+      toast('这里不能下载，请用“复制 JSON”', true);
+      $('#download').hidden = true;
+    });
+    return;
+  }
+  if (sandboxed) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([exportText()], {type: 'application/json'}));
+  a.download = (doc.file || 'route') + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+const app = $('#app');
+app.addEventListener('dragover', e => { e.preventDefault(); app.classList.add('drop'); });
+app.addEventListener('dragleave', e => { if (e.target === app) app.classList.remove('drop'); });
+app.addEventListener('drop', e => { e.preventDefault(); app.classList.remove('drop'); const f = e.dataTransfer.files[0]; if (f) readFile(f); });
+$('#acts').addEventListener('input', e => { actions = [...new Set(e.target.value.split(/[\s,，]+/).filter(Boolean))]; save(); recompute(); renderField(); renderList(); if (!insp.contains(document.activeElement)) renderInspector(); });
+$('#params').innerHTML = PARAMS.map(([key, label]) => `<label>${label}<input type="number" step="any" data-p="${key}" value="${sim[key]}"></label>`).join('');
+$('#params').addEventListener('input', e => { const v = parseFloat(e.target.value); if (isFinite(v) && v > 0) { sim[e.target.dataset.p] = v; save(); recompute(); renderField(); renderList(); renderStatus(); } });
+
+/* ---------- boot ---------- */
+// Keep a fixed 46px label margin around the 144-inch field at any size; k = inches per pixel.
+function fit() {
+  const b = svg.getBoundingClientRect(), side = Math.min(b.width, b.height);
+  if (!side) return false;
+  k = 2 * F / Math.max(120, side - 92);
+  const m = 46 * k;
+  svg.setAttribute('viewBox', `${-F - m} ${-F - m} ${2 * (F + m)} ${2 * (F + m)}`);
+  return true;
+}
+new ResizeObserver(() => { if (fit() && S) renderField(); }).observe($('#fig'));
+function start(data) {
+  let saved = data && data.doc ? data : null;
+  if (!saved) { try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; } }
+  if (saved && saved.doc && Array.isArray(saved.doc.steps)) {
+    doc = saved.doc;
+    actions = Array.isArray(saved.actions) ? saved.actions : [];
+    sim = {...SIM0, ...(saved.sim || {})};
+  } else doc = clone(SAMPLE);
+  doc.file = doc.file || 'route';
+  addIds(doc.steps);
+  $('#params').querySelectorAll('[data-p]').forEach(i => { i.value = sim[i.dataset.p]; });
+  fit();
+  refresh();
+  renderInspector();
+}
+if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => ({doc: plain(doc), actions, sim}));
+if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start);
+else start(window.claude && window.claude.hot ? window.claude.hot.data : null);
+}
+</script>
+</body>
+</html>

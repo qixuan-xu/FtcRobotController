@@ -70,6 +70,14 @@ public class SequentialCommandGroup implements Command {
         return finished;
     }
 
+    /**
+     * @return index of the command running now (0-based); -1 before {@code initialize()};
+     *         equal to the number of commands once the group has finished.
+     */
+    public int getCurrentIndex() {
+        return index;
+    }
+
     @Override
     public void end(boolean interrupted) {
         if (interrupted && !finished && index >= 0 && index < commands.size()) {
