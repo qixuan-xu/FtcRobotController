@@ -102,7 +102,7 @@ textarea{font-family:ui-monospace,Menlo,monospace!important;font-size:13px!impor
 .handle{fill:var(--red);stroke:var(--bg);stroke-width:2px;vector-effect:non-scaling-stroke;cursor:grab}
 .note{fill:var(--ink);font-weight:600}
 .play rect{fill:var(--ink);fill-opacity:.8}.play path{fill:none;stroke:var(--bg);stroke-width:2.5px;vector-effect:non-scaling-stroke}
-svg text{paint-order:stroke;stroke:var(--bg);stroke-width:3px}
+svg text{paint-order:stroke;stroke:var(--bg)}
 .mk text{stroke:none}
 @media(min-width:901px){html,body{height:100%}.app{height:100%}}
 @media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}.stage{padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}.fig{min-height:0;aspect-ratio:1/1}aside{border-left:0;border-top:1px solid var(--line);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}}
@@ -357,11 +357,11 @@ function renderField() {
   g += `<rect class="wall" x="${-F}" y="${-F}" width="${2 * F}" height="${2 * F}"/>`;
   const fs = px(13);
   for (let v = -72; v <= 72; v += 24) {
-    g += `<text class="tick" x="${v}" y="${F + px(16)}" font-size="${fs}" text-anchor="middle">${v}</text>`;
-    g += `<text class="tick" x="${-F - px(6)}" y="${-v}" font-size="${fs}" text-anchor="end" dominant-baseline="central">${v}</text>`;
+    g += `<text class="tick" x="${v}" y="${F + px(16)}" font-size="${fs}" stroke-width="${px(3)}" text-anchor="middle">${v}</text>`;
+    g += `<text class="tick" x="${-F - px(6)}" y="${-v}" font-size="${fs}" stroke-width="${px(3)}" text-anchor="end" dominant-baseline="central">${v}</text>`;
   }
-  g += `<text class="tick" x="${F}" y="${F + px(16)}" font-size="${fs}" text-anchor="start" dx="${px(18)}">Y→</text>`;
-  g += `<text class="tick" x="${-F - px(6)}" y="${-F - px(10)}" font-size="${fs}" text-anchor="end">↑X</text>`;
+  g += `<text class="tick" x="${F}" y="${F + px(16)}" font-size="${fs}" stroke-width="${px(3)}" text-anchor="start" dx="${px(18)}">Y→</text>`;
+  g += `<text class="tick" x="${-F - px(6)}" y="${-F - px(10)}" font-size="${fs}" stroke-width="${px(3)}" text-anchor="end">↑X</text>`;
   const pts = [[doc.start.x, doc.start.y], ...W.poses.map(p => [p.x, p.y])].map(p => P2(p[0], p[1]).join(',')).join(' ');
   g += `<polyline class="leg" points="${pts}"/>`;
   const tr = S.samples.filter((_, i) => i % 2 === 0 || i === S.samples.length - 1).map(s => P2(s[1], s[2]).map(v => v.toFixed(2)).join(',')).join(' ');
@@ -373,7 +373,7 @@ function renderField() {
   const mark = (id, x, y, lab, cls) => {
     const [cx, cy] = P2(x, y);
     let s = `<g class="mk ${cls}${id === sel ? ' on' : ''}${bad.has(id) ? ' bad' : ''}" data-id="${id}"><circle cx="${cx}" cy="${cy}" r="${R}"/><text x="${cx}" y="${cy}" font-size="${px(lab.length > 2 ? 11 : 13)}">${esc(lab)}</text></g>`;
-    if (W.after[id]) s += `<text class="note" x="${cx + R + px(4)}" y="${cy + R + px(10)}" font-size="${px(13)}">${esc(W.after[id].join(' · '))}</text>`;
+    if (W.after[id]) s += `<text class="note" x="${cx + R + px(4)}" y="${cy + R + px(10)}" font-size="${px(13)}" stroke-width="${px(3)}">${esc(W.after[id].join(' · '))}</text>`;
     return s;
   };
   g += mark('start', doc.start.x, doc.start.y, '起', 'st');
