@@ -83,6 +83,9 @@ textarea{font-family:ui-monospace,Menlo,monospace!important;font-size:13px!impor
 #toast{min-height:1.4em;font-size:13px;color:var(--blue)}#toast.err{color:var(--red)}
 .drop{outline:4px dashed var(--blue);outline-offset:-8px}
 .tile{fill:var(--tile);stroke:var(--seam);stroke-width:1px;vector-effect:non-scaling-stroke}
+.tile.over{fill:none;stroke:var(--ink);stroke-opacity:.22}
+.bgbase{fill:var(--tile)}
+.params input[type=range]{padding:0;border:0;accent-color:var(--blue);height:32px}
 .wall{fill:none;stroke:var(--wall);stroke-width:4px;vector-effect:non-scaling-stroke}
 .tick{fill:var(--mute)}
 .leg{fill:none;stroke:var(--ink);stroke-opacity:.4;stroke-width:1.5px;stroke-dasharray:6 5;vector-effect:non-scaling-stroke}
@@ -123,6 +126,7 @@ svg text{paint-order:stroke;stroke:var(--bg)}
   <div class="tools">
     <button class="btn" id="new" title="清空，从起点重新开始（可撤销）">新建</button>
     <label class="btn" for="pick">导入文件</label>
+    <label class="btn" for="bgpick">场地图片</label>
     <input type="file" id="pick" accept=".json,application/json" hidden>
     <button class="btn" id="undo" title="撤销 (Ctrl/⌘+Z)">撤销</button>
     <button class="btn" id="redo" title="重做 (Ctrl/⌘+Shift+Z)">重做</button>
@@ -131,7 +135,7 @@ svg text{paint-order:stroke;stroke:var(--bg)}
 </header>
 <main>
   <div class="stage">
-    <div class="fig" id="fig"><svg id="field" viewBox="-84 -84 168 168" preserveAspectRatio="xMidYMid meet" role="img" aria-label="场地与路线"><g id="static"></g><g id="pl" class="play" visibility="hidden"></g></svg></div>
+    <div class="fig" id="fig"><svg id="field" viewBox="-84 -84 168 168" preserveAspectRatio="xMidYMid meet" role="img" aria-label="场地与路线"><g id="bgl"></g><g id="static"></g><g id="pl" class="play" visibility="hidden"></g></svg></div>
     <div class="bar">
       <span class="meter" id="meter"></span>
       <span id="hover">把鼠标移到场地上看坐标</span>
@@ -150,6 +154,22 @@ svg text{paint-order:stroke;stroke:var(--bg)}
       </div>
       <ol id="list"></ol>
       <p class="hint">新步骤加在选中步骤后面。↑ +X 是机器人朝 0° 时的前方，→ +Y 是右边，角度逆时针为正，单位英寸。蓝色实线是按简化物理模型预测的轨迹；虚线圆圈是途经点的半径，机器人进圈就拐向下一个点。</p>
+    </section>
+    <section>
+      <h2>场地图片</h2>
+      <div class="out">
+        <label class="btn sm" for="bgpick">选择图片…</label>
+        <input type="file" id="bgpick" accept="image/*" hidden>
+        <button class="btn sm" id="bgrot">旋转 90°</button>
+        <button class="btn sm" id="bgflip">左右翻转</button>
+        <button class="btn sm" id="bgdel">移除</button>
+        <button class="btn sm" id="bgdef">用 BIOBUZZ 默认图</button>
+      </div>
+      <div class="params">
+        <label>透明度<input type="range" id="bgop" min="20" max="100" step="5" aria-label="场地图片透明度"></label>
+        <label>裁掉图片边框<input type="range" id="bgin" min="0" max="15" step="0.25" aria-label="裁掉图片边框"></label>
+      </div>
+      <p class="hint" id="bghint"></p>
     </section>
     <section>
       <h2>导出到机器人</h2>
@@ -180,23 +200,24 @@ svg text{paint-order:stroke;stroke:var(--bg)}
 </div>
 <script>
 {
-const KEY = 'ftc-route-editor-v1';
+const KEY = 'ftc-route-editor-v1', BGKEY = 'ftc-route-editor-bg-v1';
 const F = 72;
-const SIM0 = {vmax: 50, strafe: 0.85, wmax: 200, kp: 0.8, kd: 0.1, hkp: 0.8, hkd: 0.1, tol: 0.5, htol: 2, settle: 0.15, passR: 6, maxp: 1, len: 18, wid: 16.5};
-const PARAMS = [['vmax', '最大速度 in/s'], ['wmax', '最大转速 °/s'], ['strafe', '横移效率 0–1'], ['kp', 'TRANSLATION_KP'], ['kd', 'TRANSLATION_KD'], ['hkp', 'HEADING_KP'], ['hkd', 'HEADING_KD'], ['tol', 'POSITION_TOLERANCE'], ['htol', 'HEADING_TOLERANCE'], ['settle', '稳定时间 s'], ['passR', 'PASS_RADIUS in'], ['maxp', 'MAX_MOTOR_POWER'], ['len', '车长 in'], ['wid', '车宽 in']];
+const SIM0 = {vmax: 50, seff: 1, wmax: 200, kp: 0.8, kd: 0.1, hkp: 0.8, hkd: 0.1, tol: 0.5, htol: 2, settle: 0.15, passR: 6, maxp: 1, len: 18, wid: 16.5};
+const PARAMS = [['vmax', '最大速度 in/s'], ['wmax', '最大转速 °/s'], ['seff', '横移效率（1 = 已标定 STRAFE_MULTIPLIER）'], ['kp', 'TRANSLATION_KP'], ['kd', 'TRANSLATION_KD'], ['hkp', 'HEADING_KP'], ['hkd', 'HEADING_KD'], ['tol', 'POSITION_TOLERANCE'], ['htol', 'HEADING_TOLERANCE'], ['settle', '稳定时间 s'], ['passR', 'PASS_RADIUS in'], ['maxp', 'MAX_MOTOR_POWER'], ['len', '车长 in'], ['wid', '车宽 in']];
 const TYPES = {moveTo: '走到', wait: '等待', action: '动作', parallel: '同时执行'};
 const typeLabel = s => s.type === 'moveTo' && s.pass ? '途经' : TYPES[s.type];
-const SAMPLE = {name: '示例：绕场一圈', file: 'sample_loop', start: {x: -62, y: -24, heading: 0}, steps: [
-  {type: 'moveTo', x: -36, y: -24, heading: 0, timeout: 3, pass: true, note: '途经点：不停车，直接拐向下一个点'},
-  {type: 'moveTo', x: -12, y: 24, heading: -90, timeout: 4, note: '边走边转，车头朝右'},
+const SAMPLE = {name: '示例：绕中间结构一圈', file: 'sample_loop', start: {x: -62, y: 0, heading: 0}, steps: [
+  {type: 'moveTo', x: -40, y: -40, heading: 0, timeout: 3, pass: true, note: '途经点：不停车，直接拐向下一个点'},
+  {type: 'moveTo', x: 40, y: -40, heading: 0, timeout: 4, note: '沿左侧开到上半场'},
   {type: 'wait', seconds: 0.3},
-  {type: 'parallel', mode: 'race', note: '走过去，但最多给 2.5 秒', steps: [
-    {type: 'moveTo', x: 30, y: 24, heading: -90, timeout: 0},
+  {type: 'parallel', mode: 'race', note: '横穿上半场，但最多给 2.5 秒', steps: [
+    {type: 'moveTo', x: 40, y: 40, heading: -90, timeout: 0},
     {type: 'wait', seconds: 2.5}]},
-  {type: 'moveTo', x: -62, y: -24, heading: 0, timeout: 5, note: '回起点'}]};
+  {type: 'moveTo', x: -40, y: 40, heading: 0, timeout: 4, pass: true, note: '从右侧绕回来'},
+  {type: 'moveTo', x: -62, y: 0, heading: 0, timeout: 4, note: '回起点'}]};
 
 const $ = s => document.querySelector(s);
-const svg = $('#field'), stat = $('#static'), pl = $('#pl');
+const svg = $('#field'), stat = $('#static'), pl = $('#pl'), bgl = $('#bgl');
 const esc = v => String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const clamp = (v, a = -1, b = 1) => Math.max(a, Math.min(b, v));
 const wrap = d => ((d + 180) % 360 + 360) % 360 - 180;
@@ -209,6 +230,9 @@ const addIds = steps => { for (const s of steps) { s.id = nid(); if (s.type === 
 
 let doc, actions = [], sim = {...SIM0}, sel = 'start', hist = [], fut = [];
 let S = null, W = null, V = [], drag = null, typing = false, playing = null, k = 1;
+// The season's field ships next to this page; a team can still load its own picture instead.
+const DEFAULT_BG = {src: 'field-biobuzz-2026.webp', rot: 0, flip: false, opacity: 0.85, inset: 0};
+let bg = {...DEFAULT_BG};
 
 /* ---------- model ---------- */
 function locate(id, list = doc.steps, parent = null) {
@@ -266,7 +290,7 @@ function walk() {
 
 /* ---------- simulation: mirrors MoveToPositionCommand + the command groups ---------- */
 function simulate() {
-  const P = sim, dt = 0.02, r = {x: doc.start.x, y: doc.start.y, h: doc.start.heading, vf: 0, vs: 0, w: 0, cmd: [0, 0, 0]};
+  const P = sim, dt = 0.02, r = {x: doc.start.x, y: doc.start.y, h: doc.start.heading, vx: 0, vy: 0, w: 0, cmd: [0, 0, 0]};
   const info = {};
   let t = 0;
   const begin = c => { c.init(); info[c.s.id] = {t0: t}; };
@@ -320,13 +344,16 @@ function simulate() {
     const [f0, s0, w0] = r.cmd;
     const FL = f0 + s0 - w0, FR = f0 - s0 + w0, BL = f0 - s0 - w0, BR = f0 + s0 + w0;
     const m = Math.max(1, Math.abs(FL), Math.abs(FR), Math.abs(BL), Math.abs(BR));
-    const a = 1 - Math.exp(-dt / 0.12);
-    r.vf += ((FL + FR + BL + BR) / 4 / m * P.vmax - r.vf) * a;
-    r.vs += ((FL - FR - BL + BR) / 4 / m * P.vmax * P.strafe - r.vs) * a;
+    // Wheel output (robot frame) → desired velocity in the FIELD frame. The chassis' momentum
+    // lives in the field frame, so the lag is applied there: a spinning robot does not drag its
+    // momentum around with it.
+    const a = 1 - Math.exp(-dt / 0.12), hr = r.h * Math.PI / 180;
+    const tf = (FL + FR + BL + BR) / 4 / m * P.vmax, ts = (FL - FR - BL + BR) / 4 / m * P.vmax * P.seff;
+    r.vx += (tf * Math.cos(hr) + ts * Math.sin(hr) - r.vx) * a;
+    r.vy += (-tf * Math.sin(hr) + ts * Math.cos(hr) - r.vy) * a;
     r.w += ((-FL + FR - BL + BR) / 4 / m * P.wmax - r.w) * a;
-    const hr = r.h * Math.PI / 180;
-    r.x += (r.vf * Math.cos(hr) + r.vs * Math.sin(hr)) * dt;
-    r.y += (-r.vf * Math.sin(hr) + r.vs * Math.cos(hr)) * dt;
+    r.x += r.vx * dt;
+    r.y += r.vy * dt;
     r.h = wrap(r.h + r.w * dt);
     t += dt;
     samples.push([t, r.x, r.y, r.h, Math.min(idx, top.length - 1)]);
@@ -371,7 +398,7 @@ function robot(x, y, h, cls, extra = '') {
 function renderField() {
   const px = v => v * k;
   let g = '';
-  for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) g += `<rect class="tile" x="${-F + 24 * j}" y="${-F + 24 * i}" width="24" height="24"/>`;
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) g += `<rect class="tile${bg.src ? ' over' : ''}" x="${-F + 24 * j}" y="${-F + 24 * i}" width="24" height="24"/>`;
   g += `<rect class="wall" x="${-F}" y="${-F}" width="${2 * F}" height="${2 * F}"/>`;
   const fs = px(13);
   for (let v = -72; v <= 72; v += 24) {
@@ -599,6 +626,62 @@ $('#play').onclick = () => {
   playing.raf = requestAnimationFrame(tick);
 };
 
+
+/* ---------- field background image (this season's field) ---------- */
+// Kept apart from #static so the large data URL is not re-parsed on every drag frame.
+function renderBg() {
+  if (!bg.src) { bgl.innerHTML = ''; } else {
+    const S = 2 * F / (1 - 2 * bg.inset / 100);
+    bgl.innerHTML = `<clipPath id="fclip"><rect x="${-F}" y="${-F}" width="${2 * F}" height="${2 * F}"/></clipPath><rect class="bgbase" x="${-F}" y="${-F}" width="${2 * F}" height="${2 * F}"/><g clip-path="url(#fclip)"><image x="${-S / 2}" y="${-S / 2}" width="${S}" height="${S}" preserveAspectRatio="none" opacity="${bg.opacity}" transform="rotate(${bg.rot}) scale(${bg.flip ? -1 : 1} 1)"/></g>`;
+    bgl.querySelector('image').setAttribute('href', bg.src);
+  }
+  const has = !!bg.src, isDefault = bg.src === DEFAULT_BG.src;
+  ['#bgrot', '#bgflip', '#bgdel', '#bgop', '#bgin'].forEach(id => { $(id).disabled = !has; });
+  $('#bgdef').disabled = isDefault && bg.rot === 0 && !bg.flip && bg.inset === 0;
+  $('#bgop').value = Math.round(bg.opacity * 100);
+  $('#bgin').value = bg.inset;
+  $('#bghint').textContent = isDefault
+    ? '现在是编辑器自带的 2026-27 BIOBUZZ 场地图。如果方向和你们定义的坐标不一样（↑ 是 +X，也就是机器人朝 0° 时的前方），用旋转/翻转调过来。也可以“选择图片…”换成别的图，或直接拖进页面。'
+    : has
+    ? '自己的场地图：拖“裁掉图片边框”让图上的场地墙和黑框重合，再旋转/翻转到 ↑ 是 +X。这张图只存在这台电脑的浏览器里，不会写进路线文件。'
+    : '没有场地图。点“用 BIOBUZZ 默认图”换回今年的场地，或“选择图片…”放一张自己的。';
+  if (S) renderField();
+}
+function saveBg() { try { localStorage.setItem(BGKEY, JSON.stringify(bg)); } catch (e) { toast('图片太大，浏览器存不下：这次能用，下次打开要重新选', true); } }
+function loadBgFile(f) {
+  const reader = new FileReader();
+  reader.onerror = () => toast('读不了这张图片', true);
+  reader.onload = () => {
+    const img = new Image();
+    img.onerror = () => toast('读不了这张图片', true);
+    img.onload = () => {
+      // Downscale so it fits in browser storage and stays fast to draw.
+      const w0 = img.naturalWidth || 1400, h0 = img.naturalHeight || 1400, sc = Math.min(1, 1400 / Math.max(w0, h0));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w0 * sc)); c.height = Math.max(1, Math.round(h0 * sc));
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      let src;
+      try { src = c.toDataURL('image/jpeg', 0.85); } catch (e) { toast('读不了这张图片', true); return; }
+      bg = {src, rot: 0, flip: false, opacity: bg.opacity || 0.85, inset: 0};
+      saveBg(); renderBg();
+      toast('已换上场地图片' + (Math.abs(w0 - h0) > Math.max(w0, h0) * 0.03 ? '（图片不是正方形，会被拉伸成正方形，最好先裁成只含场地的正方形）' : '') + '：用下面的按钮和滑块对齐');
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(f);
+}
+$('#bgpick').addEventListener('change', e => { const f = e.target.files[0]; if (f) loadBgFile(f); e.target.value = ''; });
+$('#bgrot').onclick = () => { bg.rot = (bg.rot + 90) % 360; saveBg(); renderBg(); };
+$('#bgflip').onclick = () => { bg.flip = !bg.flip; saveBg(); renderBg(); };
+$('#bgdel').onclick = () => { bg.src = ''; saveBg(); renderBg(); toast('已移除场地图片'); };
+$('#bgdef').onclick = () => { bg = {...DEFAULT_BG}; saveBg(); renderBg(); toast('已换回 BIOBUZZ 默认场地图'); };
+$('#bgop').addEventListener('input', e => { bg.opacity = +e.target.value / 100; const im = bgl.querySelector('image'); if (im) im.setAttribute('opacity', bg.opacity); });
+$('#bgop').addEventListener('change', saveBg);
+$('#bgin').addEventListener('input', e => { bg.inset = +e.target.value; renderBg(); });
+$('#bgin').addEventListener('change', saveBg);
+
 /* ---------- import / export ---------- */
 let toastTimer;
 function toast(msg, err) { const t = $('#toast'); t.textContent = msg; t.className = err ? 'err' : ''; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.textContent = ''; }, 6000); }
@@ -627,7 +710,7 @@ function importText(text, fname) {
   });
   toast('已导入' + (fname ? ' ' + fname : '') + '（可撤销）');
 }
-const readFile = f => f.text().then(t => importText(t, f.name)).catch(() => toast('读不了这个文件', true));
+const readFile = f => (f.type || '').startsWith('image/') ? loadBgFile(f) : f.text().then(t => importText(t, f.name)).catch(() => toast('读不了这个文件', true));
 $('#pick').addEventListener('change', e => { const f = e.target.files[0]; if (f) readFile(f); e.target.value = ''; });
 $('#fromtext').onclick = () => importText($('#json').value);
 $('#copy').onclick = () => {
@@ -693,9 +776,11 @@ function start(data) {
   doc.file = doc.file || 'route';
   addIds(doc.steps);
   $('#params').querySelectorAll('[data-p]').forEach(i => { i.value = sim[i.dataset.p]; });
+  try { const b = JSON.parse(localStorage.getItem(BGKEY) || 'null'); if (b && typeof b.src === 'string' && (b.src === '' || b.src === DEFAULT_BG.src || b.src.startsWith('data:image/'))) bg = {...DEFAULT_BG, ...b}; } catch (e) {}
   fit();
   refresh();
   renderInspector();
+  renderBg();
 }
 if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => ({doc: plain(doc), actions, sim}));
 if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start);
