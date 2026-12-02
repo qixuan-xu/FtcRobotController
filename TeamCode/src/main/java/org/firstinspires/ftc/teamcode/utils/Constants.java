@@ -56,6 +56,9 @@ public final class Constants {
     public static double DISTANCE_TOLERANCE = 0.1;   // 直线距离容差 (inch), 用于 MoveDistance
     // 必须在容差内连续保持这么久才算"到位", 防止终点附近来回抖动。
     public static long POSITION_SETTLING_MS = 150;
+    // [调优] 途经点（不停车）半径 (inch)：进入这个范围就开向下一个点。太小会在点附近绕圈，
+    // 太大会提前拐弯、切角。只影响路线里勾了"途经"的点。
+    public static double PASS_RADIUS = 6.0;
 
     // ========== Odometry (里程计) ==========
     // 三轮死轮里程计参数，用于机器人位置追踪

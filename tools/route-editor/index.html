@@ -90,6 +90,9 @@ textarea{font-family:ui-monospace,Menlo,monospace!important;font-size:13px!impor
 .ghost rect{fill:var(--blue);fill-opacity:.07;stroke:var(--blue);stroke-opacity:.5;stroke-width:1.2px;vector-effect:non-scaling-stroke}
 .ghost path{fill:none;stroke:var(--blue);stroke-opacity:.6;stroke-width:1.5px;vector-effect:non-scaling-stroke}
 .ghost.keep rect{stroke-dasharray:4 3}
+.ghost.pass rect{fill-opacity:0;stroke-opacity:.3}
+.passring{fill:none;stroke:var(--blue);stroke-opacity:.55;stroke-width:1.5px;stroke-dasharray:2 4;vector-effect:non-scaling-stroke}
+.mk.pass circle{stroke-dasharray:3 2}
 .ghost.on rect{fill-opacity:.16;stroke-opacity:1;stroke-width:2px}
 .startbot rect{fill:var(--red);fill-opacity:.2;stroke:var(--red);stroke-width:2px;vector-effect:non-scaling-stroke}
 .startbot path{fill:none;stroke:var(--red);stroke-width:2px;vector-effect:non-scaling-stroke}
@@ -146,7 +149,7 @@ svg text{paint-order:stroke;stroke:var(--bg)}
         <button class="btn sm" data-add="parallel">+ 同时执行</button>
       </div>
       <ol id="list"></ol>
-      <p class="hint">新步骤加在选中步骤后面。↑ +X 是机器人朝 0° 时的前方，→ +Y 是右边，角度逆时针为正，单位英寸。蓝色实线是按简化物理模型预测的轨迹。</p>
+      <p class="hint">新步骤加在选中步骤后面。↑ +X 是机器人朝 0° 时的前方，→ +Y 是右边，角度逆时针为正，单位英寸。蓝色实线是按简化物理模型预测的轨迹；虚线圆圈是途经点的半径，机器人进圈就拐向下一个点。</p>
     </section>
     <section>
       <h2>导出到机器人</h2>
@@ -179,13 +182,14 @@ svg text{paint-order:stroke;stroke:var(--bg)}
 {
 const KEY = 'ftc-route-editor-v1';
 const F = 72;
-const SIM0 = {vmax: 50, strafe: 0.85, wmax: 200, kp: 0.8, kd: 0.1, hkp: 0.8, hkd: 0.1, tol: 0.5, htol: 2, settle: 0.15, len: 18, wid: 16.5};
-const PARAMS = [['vmax', '最大速度 in/s'], ['wmax', '最大转速 °/s'], ['strafe', '横移效率 0–1'], ['kp', 'TRANSLATION_KP'], ['kd', 'TRANSLATION_KD'], ['hkp', 'HEADING_KP'], ['hkd', 'HEADING_KD'], ['tol', 'POSITION_TOLERANCE'], ['htol', 'HEADING_TOLERANCE'], ['settle', '稳定时间 s'], ['len', '车长 in'], ['wid', '车宽 in']];
+const SIM0 = {vmax: 50, strafe: 0.85, wmax: 200, kp: 0.8, kd: 0.1, hkp: 0.8, hkd: 0.1, tol: 0.5, htol: 2, settle: 0.15, passR: 6, maxp: 1, len: 18, wid: 16.5};
+const PARAMS = [['vmax', '最大速度 in/s'], ['wmax', '最大转速 °/s'], ['strafe', '横移效率 0–1'], ['kp', 'TRANSLATION_KP'], ['kd', 'TRANSLATION_KD'], ['hkp', 'HEADING_KP'], ['hkd', 'HEADING_KD'], ['tol', 'POSITION_TOLERANCE'], ['htol', 'HEADING_TOLERANCE'], ['settle', '稳定时间 s'], ['passR', 'PASS_RADIUS in'], ['maxp', 'MAX_MOTOR_POWER'], ['len', '车长 in'], ['wid', '车宽 in']];
 const TYPES = {moveTo: '走到', wait: '等待', action: '动作', parallel: '同时执行'};
+const typeLabel = s => s.type === 'moveTo' && s.pass ? '途经' : TYPES[s.type];
 const SAMPLE = {name: '示例：绕场一圈', file: 'sample_loop', start: {x: -62, y: -24, heading: 0}, steps: [
-  {type: 'moveTo', x: -36, y: -24, heading: 0, timeout: 3},
-  {type: 'wait', seconds: 0.3},
+  {type: 'moveTo', x: -36, y: -24, heading: 0, timeout: 3, pass: true, note: '途经点：不停车，直接拐向下一个点'},
   {type: 'moveTo', x: -12, y: 24, heading: -90, timeout: 4, note: '边走边转，车头朝右'},
+  {type: 'wait', seconds: 0.3},
   {type: 'parallel', mode: 'race', note: '走过去，但最多给 2.5 秒', steps: [
     {type: 'moveTo', x: 30, y: 24, heading: -90, timeout: 0},
     {type: 'wait', seconds: 2.5}]},
@@ -218,7 +222,7 @@ function locate(id, list = doc.steps, parent = null) {
 const poseOf = id => id === 'start' ? doc.start : (locate(id) || {}).s;
 function plainStep(s) {
   const o = {type: s.type};
-  if (s.type === 'moveTo') { o.x = r2(s.x); o.y = r2(s.y); o.heading = s.heading == null ? null : r2(s.heading); o.timeout = r2(s.timeout || 0); }
+  if (s.type === 'moveTo') { o.x = r2(s.x); o.y = r2(s.y); o.heading = s.heading == null ? null : r2(s.heading); o.timeout = r2(s.timeout || 0); if (s.pass) o.pass = true; }
   else if (s.type === 'wait') o.seconds = r2(s.seconds);
   else if (s.type === 'action') o.name = s.name || '';
   else { o.mode = s.mode; o.steps = s.steps.map(plainStep); }
@@ -252,7 +256,7 @@ function walk() {
     if (s.type === 'moveTo') {
       const keep = s.heading == null, h = keep ? cur.h : s.heading;
       cur = {x: s.x, y: s.y, h}; lastId = s.id;
-      poses.push({id: s.id, label: lab, x: s.x, y: s.y, h, keep});
+      poses.push({id: s.id, label: lab, x: s.x, y: s.y, h, keep, pass: !!s.pass});
     } else if (s.type === 'parallel') visit(s.steps, lab);
     else (after[lastId] = after[lastId] || []).push(s.type === 'wait' ? '等 ' + fm(s.seconds) + 's' : (s.name || '动作'));
   });
@@ -266,9 +270,12 @@ function simulate() {
   const info = {};
   let t = 0;
   const begin = c => { c.init(); info[c.s.id] = {t0: t}; };
+  // Like the real drivetrain, the last command stays on the motors until a move command ends
+  // (drive.stop()); a pass-through point that finishes normally leaves it running.
   const finish = (c, cut) => {
     const i = info[c.s.id];
     if (i && i.t1 == null) { i.t1 = t; i.to = !!c.to; i.cut = !!cut; }
+    if (c.s.type === 'moveTo' && (!c.s.pass || cut)) r.cmd = [0, 0, 0];
     if (c.kids) c.kids.forEach((kid, j) => { if (!c.k || !c.k[j]) finish(kid, true); });
   };
   const make = s => {
@@ -276,13 +283,23 @@ function simulate() {
       exec() {
         if (s.timeout > 0 && t - this.t0 >= s.timeout) { this.fin = true; this.to = true; return; }
         const keep = s.heading == null, ex = s.x - r.x, ey = s.y - r.y, eh = keep ? 0 : wrap(s.heading - r.h);
-        if (Math.abs(ex) < P.tol && Math.abs(ey) < P.tol && Math.abs(eh) < P.htol) {
-          if (this.st < 0) this.st = t;
-          if (t - this.st >= P.settle) { this.fin = true; return; }
-        } else this.st = -1;
-        const d = [(ex - this.le[0]) / dt, (ey - this.le[1]) / dt, (eh - this.le[2]) / dt];
+        const dist = Math.hypot(ex, ey), mp = clamp(P.maxp, 0.05, 1);
+        let vx, vy;
+        if (s.pass) {
+          if (dist < P.passR) { this.fin = true; return; }
+          vx = ex / dist * mp; vy = ey / dist * mp;
+        } else {
+          if (Math.abs(ex) < P.tol && Math.abs(ey) < P.tol && Math.abs(eh) < P.htol) {
+            if (this.st < 0) this.st = t;
+            if (t - this.st >= P.settle) { this.fin = true; return; }
+          } else this.st = -1;
+          vx = P.kp * ex + P.kd * (ex - this.le[0]) / dt;
+          vy = P.kp * ey + P.kd * (ey - this.le[1]) / dt;
+          const m = Math.hypot(vx, vy);
+          if (m > mp) { vx *= mp / m; vy *= mp / m; }
+        }
+        const tu = keep ? 0 : clamp(P.hkp * eh + P.hkd * (eh - this.le[2]) / dt);
         this.le = [ex, ey, eh];
-        const vx = clamp(P.kp * ex + P.kd * d[0]), vy = clamp(P.kp * ey + P.kd * d[1]), tu = keep ? 0 : clamp(P.hkp * eh + P.hkd * d[2]);
         const hr = r.h * Math.PI / 180, c = Math.cos(hr), sn = Math.sin(hr);
         r.cmd = [clamp(vx * c - vy * sn), clamp(vx * sn + vy * c), tu];
       }, done() { return this.fin; }};
@@ -297,7 +314,6 @@ function simulate() {
   let idx = 0;
   if (top.length) begin(top[0]);
   while (idx < top.length && t < 90) {
-    r.cmd = [0, 0, 0];
     const c = top[idx];
     c.exec();
     if (c.done()) { finish(c); idx++; if (idx < top.length) begin(top[idx]); }
@@ -322,11 +338,13 @@ function simulate() {
 const countMoves = s => s.type === 'moveTo' ? 1 : s.type === 'parallel' ? s.steps.reduce((n, c) => n + countMoves(c), 0) : 0;
 function validate() {
   const out = [];
-  const visit = (list, guarded) => list.forEach(s => {
+  const visit = (list, guarded, top) => list.forEach((s, i) => {
     if (s.type === 'moveTo') {
+      if (s.pass && !top) out.push([s.id, 'err', '途经点不能放在“同时执行”组里']);
+      else if (s.pass && !(list[i + 1] && list[i + 1].type === 'moveTo')) out.push([s.id, 'err', '途经点后面必须紧跟一个“走到”，否则机器人会一直开下去']);
       if (Math.abs(s.x) > F || Math.abs(s.y) > F) out.push([s.id, 'warn', '目标点在场地外']);
-      const i = S.info[s.id];
-      if (i && i.to) out.push([s.id, 'warn', '预计 ' + fm(s.timeout) + ' 秒内到不了，超时后会直接做下一步']);
+      const inf = S.info[s.id];
+      if (inf && inf.to) out.push([s.id, 'warn', '预计 ' + fm(s.timeout) + ' 秒内到不了，超时后会直接做下一步']);
       else if (!(s.timeout > 0) && !guarded) out.push([s.id, 'warn', '不限时：万一被挡住会一直卡在这一步']);
     } else if (s.type === 'action') {
       if (!s.name) out.push([s.id, 'err', '动作没填名字']);
@@ -334,10 +352,10 @@ function validate() {
     } else if (s.type === 'parallel') {
       if (!s.steps.length) out.push([s.id, 'err', '同时执行组是空的']);
       if (countMoves(s) > 1) out.push([s.id, 'err', '组里有两个“走到”：底盘不能同时去两个地方，机器人会拒绝这个文件']);
-      visit(s.steps, s.mode === 'race' && s.steps.some(c => c.type === 'wait'));
+      visit(s.steps, s.mode === 'race' && s.steps.some(c => c.type === 'wait'), false);
     }
   });
-  visit(doc.steps, false);
+  visit(doc.steps, false, true);
   if (!doc.steps.length) out.push([null, 'err', '还没有步骤：在场地上点一下，加第一个点']);
   if (S.capped) out.push([null, 'warn', '预测超过 90 秒还没跑完，检查是否有不限时又到不了的点']);
   else if (S.total > 30) out.push([null, 'warn', '预计 ' + S.total.toFixed(1) + ' 秒，超过自动阶段的 30 秒']);
@@ -366,7 +384,10 @@ function renderField() {
   g += `<polyline class="leg" points="${pts}"/>`;
   const tr = S.samples.filter((_, i) => i % 2 === 0 || i === S.samples.length - 1).map(s => P2(s[1], s[2]).map(v => v.toFixed(2)).join(',')).join(' ');
   g += `<polyline class="trace" points="${tr}"/>`;
-  W.poses.forEach(p => { g += robot(p.x, p.y, p.h, 'ghost' + (p.keep ? ' keep' : '') + (p.id === sel ? ' on' : '')); });
+  W.poses.forEach(p => {
+    if (p.pass) { const [cx, cy] = P2(p.x, p.y); g += `<circle class="passring" cx="${cx}" cy="${cy}" r="${sim.passR}"/>`; }
+    g += robot(p.x, p.y, p.h, 'ghost' + (p.keep ? ' keep' : '') + (p.pass ? ' pass' : '') + (p.id === sel ? ' on' : ''));
+  });
   g += robot(doc.start.x, doc.start.y, doc.start.heading, 'startbot');
   const bad = new Set(V.filter(v => v[1] === 'err').map(v => v[0]));
   const R = px(13);
@@ -377,7 +398,7 @@ function renderField() {
     return s;
   };
   g += mark('start', doc.start.x, doc.start.y, '起', 'st');
-  W.poses.forEach(p => { g += mark(p.id, p.x, p.y, p.label, ''); });
+  W.poses.forEach(p => { g += mark(p.id, p.x, p.y, p.label, p.pass ? 'pass' : ''); });
   const sp = sel === 'start' ? {x: doc.start.x, y: doc.start.y, h: doc.start.heading} : W.poses.find(p => p.id === sel);
   if (sp) {
     const d = sim.len / 2 + px(22), hr = sp.h * Math.PI / 180;
@@ -395,7 +416,7 @@ function renderList() {
   const row = s => {
     const iss = V.filter(v => v[0] === s.id), lab = W.labels[s.id];
     const cls = (s.id === sel ? ' on' : '') + (iss.some(v => v[1] === 'err') ? ' bad' : iss.length ? ' warnrow' : '');
-    let h = `<li class="row${cls}" data-sel="${s.id}"><div class="line"><span class="n">${lab}</span><span class="what"><b>${TYPES[s.type]}</b>${esc(sum(s))}${s.note ? `<small>${esc(s.note)}</small>` : ''}</span><span class="est">${est(s.id)}</span>${ops}</div>`;
+    let h = `<li class="row${cls}" data-sel="${s.id}"><div class="line"><span class="n">${lab}</span><span class="what"><b>${typeLabel(s)}</b>${esc(sum(s))}${s.note ? `<small>${esc(s.note)}</small>` : ''}</span><span class="est">${est(s.id)}</span>${ops}</div>`;
     if (s.type === 'parallel') h += `<ol class="kids">${s.steps.map(row).join('')}</ol><div class="addin">组里加：${['moveTo', 'wait', 'action'].map(t => `<button class="btn sm" data-add="${t}" data-into="${s.id}">+ ${TYPES[t]}</button>`).join('')}</div>`;
     return h + '</li>';
   };
@@ -413,10 +434,13 @@ function renderInspector() {
   const L = locate(sel);
   if (!L) { sel = 'start'; renderInspector(); return; }
   const s = L.s;
-  let h = `<h3>${W.labels[s.id]}. ${TYPES[s.type]}</h3>`;
+  let h = `<h3>${W.labels[s.id]}. ${typeLabel(s)}</h3>`;
   if (s.type === 'moveTo') {
     h += `<div class="grid2">${num('x', 'X（英寸）', s.x)}${num('y', 'Y（英寸）', s.y)}</div><label class="chk"><input type="checkbox" id="f-keep" ${s.heading == null ? 'checked' : ''}>朝向保持不变</label>`;
     h += `<div class="grid2">${s.heading == null ? '<span></span>' : num('heading', '朝向（度）', s.heading, 5)}${num('timeout', '超时（秒，0 = 不限时）', s.timeout || 0, 0.5, 0)}</div>`;
+    const canPass = L.list === doc.steps && L.list[L.i + 1] && L.list[L.i + 1].type === 'moveTo';
+    h += `<label class="chk"><input type="checkbox" id="f-pass" ${s.pass ? 'checked' : ''} ${canPass || s.pass ? '' : 'disabled'}>途经，不停车</label>`;
+    h += `<p class="hint">${canPass || s.pass ? '满速开过去，进入 ' + fm(sim.passR) + ' 英寸就直接开向下一个点，不减速、不停稳。' : '只有后面紧跟一个“走到”、且不在组里的点才能设为途经点。'}</p>`;
   } else if (s.type === 'wait') h += num('seconds', '等待（秒）', s.seconds, 0.1, 0);
   else if (s.type === 'action') h += `<label>动作名<input id="f-name" list="actlist" value="${esc(s.name || '')}" autocomplete="off" spellcheck="false"></label><datalist id="actlist">${actions.map(a => `<option value="${esc(a)}">`).join('')}</datalist><p class="hint">要和 RoutineActions.java 里登记的名字一字不差（区分大小写）。</p>`;
   else h += `<label>什么时候算完成<select id="f-mode"><option value="all"${s.mode === 'all' ? ' selected' : ''}>全部完成才继续</option><option value="race"${s.mode === 'race' ? ' selected' : ''}>任一完成就停（常配一个“等待”当超时）</option></select></label><p class="hint">组里最多一个“走到”；其它步骤（等待、机构动作）和它同时进行。</p>`;
@@ -530,6 +554,7 @@ insp.addEventListener('input', e => {
   if (!typing) { pushHist(); typing = true; }
   if (el.id === 'f-keep') { tg.heading = el.checked ? null : Math.round((W.poses.find(p => p.id === sel) || W.end).h); recompute(); renderInspector(); }
   else if (el.dataset.k) { const v = parseFloat(el.value); if (isFinite(v)) tg[el.dataset.k] = el.min !== '' ? Math.max(+el.min, v) : v; }
+  else if (el.id === 'f-pass') { if (el.checked) tg.pass = true; else delete tg.pass; recompute(); renderInspector(); }
   else if (el.id === 'f-name') tg.name = el.value.trim();
   else if (el.id === 'f-mode') tg.mode = el.value;
   else if (el.id === 'f-note') tg.note = el.value;
@@ -586,7 +611,7 @@ function importText(text, fname) {
   const fix = s => {
     if (!s || !TYPES[s.type]) throw new Error('不认识的步骤类型：' + (s && s.type));
     const n = {type: s.type, id: nid()};
-    if (s.type === 'moveTo') Object.assign(n, {x: +s.x || 0, y: +s.y || 0, heading: s.heading == null ? null : +s.heading || 0, timeout: +s.timeout || 0});
+    if (s.type === 'moveTo') { Object.assign(n, {x: +s.x || 0, y: +s.y || 0, heading: s.heading == null ? null : +s.heading || 0, timeout: +s.timeout || 0}); if (s.pass === true) n.pass = true; }
     else if (s.type === 'wait') n.seconds = +s.seconds || 0;
     else if (s.type === 'action') n.name = String(s.name || '');
     else { n.mode = s.mode === 'race' ? 'race' : 'all'; n.steps = (s.steps || []).map(fix); }

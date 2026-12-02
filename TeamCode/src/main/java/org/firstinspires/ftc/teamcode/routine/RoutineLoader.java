@@ -11,6 +11,7 @@ import org.firstinspires.ftc.teamcode.command.ParallelCommandGroup;
 import org.firstinspires.ftc.teamcode.command.ParallelRaceGroup;
 import org.firstinspires.ftc.teamcode.command.SequentialCommandGroup;
 import org.firstinspires.ftc.teamcode.command.WaitCommand;
+import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -27,6 +28,7 @@ import org.json.JSONObject;
  *   "start": { "x": -63, "y": 0, "heading": 0 },
  *   "steps": [
  *     { "type": "moveTo", "x": -24, "y": 0, "heading": 90, "timeout": 3 },  // heading null = keep
+ *     { "type": "moveTo", "x": 0, "y": 24, "pass": true },                   // pass-through point
  *     { "type": "wait", "seconds": 0.5 },
  *     { "type": "action", "name": "clawOpen" },                              // see RoutineActions
  *     { "type": "parallel", "mode": "all",  "steps": [ ... ] },              // all must finish
@@ -36,13 +38,18 @@ import org.json.JSONObject;
  * </pre>
  * Unknown keys (the editor's {@code id}, {@code note}…) are ignored. {@code timeout} is seconds;
  * missing or 0 means no timeout.
+ *
+ * <p>{@code "pass": true} makes a top-level moveTo a pass-through point (full speed, hand over to
+ * the next step within {@code Constants.PASS_RADIUS}, motors keep running). Because the motors
+ * keep running, the next top-level step must be another moveTo; a pass point at the end of the
+ * route, before a wait/action, or inside a parallel group is rejected. Older robot code that does
+ * not know {@code pass} simply stops at the point, so the format stays version 1.
  */
 public final class RoutineLoader {
     public static final String FORMAT = "ftc-routine";
     public static final int VERSION = 1;
 
-    /** MoveToPositionCommand's "keep the current heading" marker. */
-    private static final double KEEP_HEADING = -999;
+    private static final double KEEP_HEADING = MoveToPositionCommand.KEEP_HEADING;
 
     private RoutineLoader() {
     }
@@ -106,6 +113,13 @@ public final class RoutineLoader {
             if (step == null) {
                 throw new RoutineException(path + "不是一个对象");
             }
+            if (isPassPoint(step)) {
+                JSONObject next = steps.optJSONObject(i + 1);
+                if (next == null || !"moveTo".equals(next.optString("type", ""))) {
+                    throw new RoutineException(path + "：途经点（不停车）后面必须紧跟一个“走到”，"
+                            + "否则机器人会一直开下去。把它改成普通的停车点，或在后面加一个“走到”");
+                }
+            }
             Built built = builder.build(step, path);
             sequence.addCommands(built.command);
             descriptions.add(built.description);
@@ -160,13 +174,18 @@ public final class RoutineLoader {
             if (timeout < 0.0) {
                 throw new RoutineException(path + "：timeout 不能是负数");
             }
+            boolean pass = isPassPoint(step);
             waypoints.add(new double[]{x, y});
 
-            Command command = new MoveToPositionCommand(context.getDrive(),
+            MoveToPositionCommand command = new MoveToPositionCommand(context.getDrive(),
                     context.getOdometry(), x, y, heading, Math.round(timeout * 1000.0));
-            String description = "走到 (" + fmt(x) + ", " + fmt(y) + ")"
+            if (pass) {
+                command.passThrough(Constants.PASS_RADIUS);
+            }
+            String description = (pass ? "途经 (" : "走到 (") + fmt(x) + ", " + fmt(y) + ")"
                     + (keepHeading ? " 朝向不变" : " 朝向 " + fmt(heading) + "°")
-                    + (timeout > 0.0 ? "，超时 " + fmt(timeout) + "s" : "，不限时");
+                    + (timeout > 0.0 ? "，超时 " + fmt(timeout) + "s" : "，不限时")
+                    + (pass ? "，不停车" : "");
             return new Built(command, description);
         }
 
@@ -221,6 +240,9 @@ public final class RoutineLoader {
                 if (child == null) {
                     throw new RoutineException(childPath + "不是一个对象");
                 }
+                if (isPassPoint(child)) {
+                    throw new RoutineException(childPath + "：途经点（不停车）不能放在“同时执行”组里");
+                }
                 Built built = build(child, childPath);
                 commands.add(built.command);
                 descriptions.add(built.description);
@@ -238,6 +260,10 @@ public final class RoutineLoader {
             String label = mode.equals("race") ? "同时执行，任一完成就停" : "同时执行，全部完成才继续";
             return new Built(group, label + "：[" + join("；", descriptions) + "]");
         }
+    }
+
+    private static boolean isPassPoint(JSONObject step) {
+        return "moveTo".equals(step.optString("type", "")) && step.optBoolean("pass", false);
     }
 
     private static double requireNumber(JSONObject object, String key, String path)

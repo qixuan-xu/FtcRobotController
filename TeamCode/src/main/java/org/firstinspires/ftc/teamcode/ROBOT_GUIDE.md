@@ -251,6 +251,8 @@ src/test/java/ ← JUnit：坐标、控制、调度器、里程计、Pedro 坐�
 | [调优] | `TRANSLATION_KP/KI/KD` | `MoveToPosition` X/Y（inch）PID |
 | [调优] | `HEADING_KP/KI/KD` | `MoveToPosition` 航向（degree）PID |
 | [调优] | `POSITION_TOLERANCE` / `HEADING_TOLERANCE` / `POSITION_SETTLING_MS` | 自动到位的容差 + 稳定时间 |
+| [调优] | `PASS_RADIUS` | 途经点半径 (inch)：进圈就开向下一个点。太小会在点附近绕，太大会提前拐弯 |
+| [调优] | `MAX_MOTOR_POWER` | 自动走位（`MoveToPosition`）和 Pedro 的最高功率；想让自动慢一点就调小 |
 | [调优] | `DISTANCE_TOLERANCE` | `MoveDistance` 到位容差 |
 | [调优] | `DEADZONE` / `CURVE_POWER` | 摇杆死区 / 输入曲线（手感） |
 | [调优] | `MAX_ACCELERATION` / `DRIVE_SLEW_ENABLED` | 加速度限制（防打滑/护齿轮） |
@@ -353,6 +355,10 @@ new ParallelRaceGroup(
 
 > **里程计要 register**：`Odometry` 是一个子系统，`scheduler.register(odo)` 之后调度器每圈先更新位姿、再跑命令，所以等待时、TeleOp 里位置也一直是新的。忘了 register 也能跑——`MoveToPositionCommand` 发现这一圈没人更新过就自己更新一次（不会重复读编码器）——但等待期间位置就不会更新了。
 
+> **走直线**：`MoveToPositionCommand` 把 X、Y 两个 PID 的输出当成一个向量，超过 `MAX_MOTOR_POWER` 时整体缩小，所以机器人总是**沿直线**开向目标，不会先 45° 斜着走再拐。
+
+> **途经点**：`move.moveThrough(odo, x, y, 朝向, 超时)` 满速开过去，进入 `PASS_RADIUS` 就交给下一条命令——不减速、不停稳、结束时也不停电机。所以它后面**必须紧跟另一个走到命令**，否则机器人会一直开下去。用几个途经点就能绕开障碍又不走走停停。
+
 > **到位稳定判据**：`MoveToPosition` 不会一进容差就算完，而要在 `POSITION_TOLERANCE` / `HEADING_TOLERANCE` 内**连续保持 `POSITION_SETTLING_MS` 毫秒**才算到位 —— 防止在终点反复抖。嫌慢/嫌抖就调这三个值。
 
 ### 7.3 手动 + 默认命令（见 `FieldCentricTeleOp`）
@@ -405,13 +411,14 @@ Routine Auto（选路线）                   INIT 时 dpad ↑↓ 选，▶ 开
 
 | 步骤 | 对应的命令 | 说明 |
 |---|---|---|
-| 走到 | `MoveToPositionCommand` | 走到 (x, y)；朝向可以选“保持不变”；超时 0 = 不限时 |
+| 走到 | `MoveToPositionCommand` | 沿直线走到 (x, y) 并停稳；朝向可以选“保持不变”；超时 0 = 不限时 |
+| 途经 | `MoveToPositionCommand.passThrough` | 在“走到”里勾“途经，不停车”：满速开过去，进入 `PASS_RADIUS`（虚线圈）就开向下一个点。后面必须紧跟一个“走到”，也不能放进组里 |
 | 等待 | `WaitCommand` | 停几秒 |
 | 动作 | `RoutineActions` 里登记的命令 | 机构动作，按名字调用（8.3） |
 | 同时执行 | `ParallelCommandGroup` / `ParallelRaceGroup` | “全部完成才继续”或“任一完成就停”；组里最多一个“走到” |
 
 - **坐标**：原点在场地中心，↑ +X、→ +Y，角度逆时针为正，单位英寸——和里程计完全一样。“起点”就是开局时里程计被设成的位姿。
-- **蓝色实线是预测轨迹**：编辑器用 `Constants` 的 PID 默认值模拟了 `MoveToPositionCommand`，所以能看到机器人真实会走的“先斜着走、再直走”的折线，还有每步大概用时、会不会超时、总时间有没有超过 30 秒。速度是估计值，以真车为准；改了 PID 就去编辑器的“预览参数”里同步。
+- **蓝色实线是预测轨迹**：编辑器按 `Constants` 的默认值模拟了 `MoveToPositionCommand`（直线、减速、停稳、途经点），能看到每步大概用时、会不会超时、总时间有没有超过 30 秒。因为横移比前进慢，斜着走的线会略微弯一点，这是真实的。速度是估计值，以真车为准；改了 PID 等参数就去编辑器的“预览参数”里同步。
 
 ### 8.2 放到机器人上
 1. 点“复制 JSON”（本地打开的编辑器还可以直接“下载 .json”）。
@@ -578,6 +585,7 @@ GitHub Actions 也会对每次 push / pull request 自动执行相同检查。
 | 场地相对方向不对 / 转着转着歪 | `IMU_LOGO/USB_DIRECTION` 错，或开局忘了 `imu.reset()` |
 | 自动冲过头 / 到不了点 | 分别检查 `TRANSLATION_*` / `HEADING_*`：`KP` 太大→震荡，太小→响应慢 |
 | 自动在终点反复抖 | 调 `POSITION_SETTLING_MS` / `POSITION_TOLERANCE` / `HEADING_TOLERANCE` |
+| 途经点附近机器人绕圈，或拐弯切角太多 | 调 `PASS_RADIUS`：绕圈就调大，切角太多就调小（编辑器“预览参数”里同步） |
 | `Routine Auto` 里看不到我的路线 | 文件不在 `TeamCode/src/main/assets/routines/`、扩展名不是 `.json`，或者放进去后没重新部署 |
 | INIT 显示“程序里没有叫 X 的动作” | 去 `RoutineActions.java` 登记这个名字（区分大小写），或改编辑器里的动作名 |
 | 改了路线，机器人跑的还是旧的 | `/sdcard/FIRST/routines/` 里有同名文件盖住了 APK 里的；INIT 会显示来源，删掉它 |

@@ -144,6 +144,40 @@ public class RoutineLoaderTest {
     }
 
     @Test
+    public void passPointIsDescribedAndAllowedBeforeAnotherMove() throws Exception {
+        LoadedRoutine routine = load(routine(
+                "{\"type\":\"moveTo\",\"x\":24,\"y\":0,\"heading\":0,\"timeout\":2,\"pass\":true}",
+                "{\"type\":\"moveTo\",\"x\":24,\"y\":24,\"heading\":0,\"timeout\":2}"));
+
+        assertEquals("途经 (24, 0) 朝向 0°，超时 2s，不停车", routine.stepDescriptions.get(0));
+        assertTrue(routine.stepDescriptions.get(1).startsWith("走到"));
+    }
+
+    @Test
+    public void passPointMustBeFollowedByAMove() {
+        String pass = "{\"type\":\"moveTo\",\"x\":24,\"y\":0,\"pass\":true}";
+
+        String atEnd = loadError(routine("{\"type\":\"wait\",\"seconds\":0}", pass));
+        assertTrue(atEnd, atEnd.contains("第 2 步") && atEnd.contains("紧跟一个“走到”"));
+
+        String beforeWait = loadError(routine(pass, "{\"type\":\"wait\",\"seconds\":1}",
+                "{\"type\":\"moveTo\",\"x\":0,\"y\":0}"));
+        assertTrue(beforeWait, beforeWait.contains("第 1 步"));
+    }
+
+    @Test
+    public void passPointIsNotAllowedInsideAParallelGroup() {
+        String message = loadError(routine(
+                "{\"type\":\"parallel\",\"mode\":\"race\",\"steps\":["
+                        + "{\"type\":\"moveTo\",\"x\":24,\"y\":0,\"pass\":true},"
+                        + "{\"type\":\"wait\",\"seconds\":2}]}",
+                "{\"type\":\"moveTo\",\"x\":0,\"y\":0}"));
+
+        assertTrue(message, message.contains("第 1 步里的第 1 个"));
+        assertTrue(message, message.contains("同时执行"));
+    }
+
+    @Test
     public void builtRoutineRunsToTheEndInTheScheduler() throws Exception {
         int[] fired = {0};
         context.addAction("count", () -> new InstantCommand(() -> fired[0]++));
