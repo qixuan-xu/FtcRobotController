@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.sensor;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
+import org.firstinspires.ftc.teamcode.subsystem.Subsystem;
 import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.utils.MathUtils;
 
@@ -24,8 +25,13 @@ import org.firstinspires.ftc.teamcode.utils.MathUtils;
  *
  * <p>Coordinate frame: +X forward, +Y right/strafe, heading in radians CCW-positive.
  * Units: inches.
+ *
+ * <p>里程计也是一个 {@link Subsystem}：在 OpMode 里 {@code scheduler.register(odometry)} 之后，
+ * 调度器每圈都会在命令执行之前调用 {@link #periodic()} 更新位姿，所以所有命令读到的都是这一圈的
+ * 最新位置，等待、TeleOp 期间也不会断更。没有命令会"占用"里程计（它只被读），所以不要把它
+ * 放进任何命令的 {@code getRequirements()}。
  */
-public class Odometry {
+public class Odometry implements Subsystem {
     private final Encoder leftWheel;
     private final Encoder rightWheel;
     private final Encoder backWheel;
@@ -40,6 +46,8 @@ public class Odometry {
     private double prevLeftPos;
     private double prevRightPos;
     private double prevBackPos;
+
+    private long updateCount;        // +1 per updatePosition(); lets commands detect stale poses
 
     /**
      * Builds odometry from the HardwareMap using the pod names/directions in Constants.
@@ -126,6 +134,21 @@ public class Odometry {
         prevLeftPos = leftPos;
         prevRightPos = rightPos;
         prevBackPos = backPos;
+        updateCount++;
+    }
+
+    /** Called by the scheduler once per loop, before any command runs. */
+    @Override
+    public void periodic() {
+        updatePosition();
+    }
+
+    /**
+     * How many times the pose has been updated. A command can compare this between loops to tell
+     * whether someone (normally the scheduler) already refreshed the pose this loop.
+     */
+    public long getUpdateCount() {
+        return updateCount;
     }
 
     public double getX() {

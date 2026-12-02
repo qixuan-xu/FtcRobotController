@@ -3,7 +3,7 @@
 这是这套 FTC 程序的**使用 + 调参 + 扩展**说明书。
 
 - **新手**：从头往下读，照着 [3 快速上手](#3-快速上手让机器人动起来) → [4 第一次上机](#4-第一次上机标定五步) 一步步做。
-- **老手 / 查东西**：用下面目录跳转。不懂的词看最后的 [词汇表](#13-词汇表)。
+- **老手 / 查东西**：用下面目录跳转。不懂的词看最后的 [词汇表](#14-词汇表)。
 
 > 一条总原则：**所有能调的数字都在一个文件里 —— [`utils/Constants.java`](utils/Constants.java)**。里面用 `[必调]`（不改跑不正常）、`[校准]`（按硬件型号填）、`[调优]`（看手感/效果）标了优先级。
 
@@ -15,12 +15,13 @@
 5. [调参参考：Constants 全清单](#5-调参参考constants-全清单)
 6. [OpMode 一览](#6-opmode-一览)
 7. [命令框架（子系统 / 命令 / 调度器）](#7-命令框架子系统--命令--调度器)
-8. [手柄：边沿检测 & 按键绑定](#8-手柄边沿检测--按键绑定)
-9. [FTC Dashboard：看位姿 & 实时调参](#9-ftc-dashboard看位姿--实时调参)
-10. [Pedro Pathing：路径跟随](#10-pedro-pathing路径跟随)
-11. [跑测试](#11-跑测试)
-12. [常见问题 / 排错](#12-常见问题--排错)
-13. [词汇表](#13-词汇表)
+8. [路线编辑器：不写代码画自动](#8-路线编辑器不写代码画自动)
+9. [手柄：边沿检测 & 按键绑定](#9-手柄边沿检测--按键绑定)
+10. [FTC Dashboard：看位姿 & 实时调参](#10-ftc-dashboard看位姿--实时调参)
+11. [Pedro Pathing：路径跟随](#11-pedro-pathing路径跟随)
+12. [跑测试](#12-跑测试)
+13. [常见问题 / 排错](#13-常见问题--排错)
+14. [词汇表](#14-词汇表)
 
 ---
 
@@ -53,6 +54,7 @@
 两种用法都基于这套：
 - **手动 (TeleOp)**：底盘的"默认命令"读手柄驱动；你按键再触发别的命令。
 - **自动 (Autonomous)**：把一串命令拼成"命令组"丢给调度器跑。
+- **自动，不写代码**：在[路线编辑器](#8-路线编辑器不写代码画自动)里点出路线，`Routine Auto` 读 JSON 自动拼成命令组。
 
 > 不想用调度器也行：最简单的手动 OpMode（`MecanumTeleOp`）直接调 `drive.drive(前, 横, 转)`，不碰命令框架。
 
@@ -85,6 +87,8 @@ opmode/      ← 机器人入口（你部署后在驱动站看到的就是这些
   MecanumTeleOp        手动驾驶（机器人坐标系，最简，不用调度器）
   FieldCentricTeleOp   手动驾驶（场地坐标系，用 IMU + 调度器 + 默认命令）
   AutoExample          自动示例（命令组 + 里程计 + IMU）
+  RoutineAuto          ★ 跑路线编辑器画的 JSON 路线（INIT 时 dpad 选），不用写代码 ★
+  MyTeleOp / MyAuto    复制用的模板（中文注释）
   MotorDirectionTest   标定：驱动电机方向/名称
   OdometryTest         标定：死轮方向/几何（+ Dashboard 画位姿）
   ImuTest              标定：IMU 朝向
@@ -115,7 +119,7 @@ input/       ← 输入
 
 sensor/      ← 传感器
   Encoder             编码器（死轮里程计 / 驱动距离）
-  Odometry            三轮死轮里程计（可融合 IMU 航向）
+  Odometry            三轮死轮里程计（可融合 IMU 航向）；也是子系统，register 后每圈自动更新
   RobotIMU            Hub 内置 IMU 封装
   Potentiometer       模拟电位器（有限行程机构用，如臂/伸缩）
 
@@ -129,7 +133,15 @@ utils/       ← 工具
   MathUtils           数学工具
   SlewRateLimiter     加速度限制器
 
-pedroPathing/  ← Pedro 路径跟随（外部库，见第 10 节）
+routine/     ← 路线文件（第 8 节）
+  RoutineLoader       JSON → 命令组；文件格式说明在它顶部注释
+  RoutineActions      ★ 新赛季在这里按名字登记机构动作 ★
+  RoutineFiles        找路线文件（assets/routines/ 和 /sdcard/FIRST/routines/）
+  RoutineContext, LoadedRoutine, RoutineException
+
+pedroPathing/  ← Pedro 路径跟随（外部库，见第 11 节）
+src/main/assets/routines/  ← 路线 JSON 放这里（随部署装上）
+../tools/route-editor/     ← 路线编辑器网页（仓库根目录下，双击用浏览器打开）
 src/test/java/ ← JUnit：坐标、控制、调度器、里程计、Pedro 坐标转换
 ```
 
@@ -177,7 +189,7 @@ src/test/java/ ← JUnit：坐标、控制、调度器、里程计、Pedro 坐�
 - ✅ 过了这步，`Mecanum TeleOp` 就能正常开了。
 
 ### 第 2 步：死轮方向 + 几何 → 跑 `Calib: Odometry`
-- telemetry 显示三个死轮的原始读数 + 融合位姿；同时 Dashboard 会画出机器人（见第 9 节）。
+- telemetry 显示三个死轮的原始读数 + 融合位姿；同时 Dashboard 会画出机器人（见第 10 节）。
 - 手推机器人验证方向，不对就翻 `ODO_*_REVERSED`：
   - **向前推** → `left` 和 `right` 读数都**增大**
   - **向右平移** → `back` 读数**增大**
@@ -198,7 +210,7 @@ src/test/java/ ← JUnit：坐标、控制、调度器、里程计、Pedro 坐�
 
 ### 第 5 步：自动 → 跑 `Auto Example`
 - 演示走个方形再回原点。分别调 `TRANSLATION_KP/KI/KD`、`HEADING_KP/KI/KD` 和到位容差（见第 5 节）。
-- 想要平滑曲线路径 → 上 Pedro（第 10 节）。
+- 想要平滑曲线路径 → 上 Pedro（第 11 节）。
 
 ---
 
@@ -260,10 +272,12 @@ src/test/java/ ← JUnit：坐标、控制、调度器、里程计、Pedro 坐�
 | `Mecanum TeleOp` | TeleOp | 机器人坐标系手动驾驶（最简） | 左摇杆平移，右摇杆 X 转向 |
 | `Field-Centric TeleOp` | TeleOp | 场地坐标系手动（IMU + 框架范例） | 同上；OPTIONS 重置朝向 |
 | `Auto Example` | Auto | 命令组走方形（自动模板） | 看 telemetry / Dashboard |
+| `Routine Auto（选路线）` | Auto | 跑路线编辑器画的 JSON 路线（第 8 节） | INIT 时 dpad ↑↓ 选路线 |
+| `My TeleOp` / `My Auto` | TeleOp / Auto | 复制用的模板 | — |
 | `Calib: Motor Direction` | TeleOp | 标驱动电机方向 | A/B/X/Y 分别转 FL/FR/RL/RR |
 | `Calib: Odometry` | TeleOp | 标死轮方向 + 几何 | 手推；A 重置 |
 | `Calib: IMU` | TeleOp | 标 IMU 朝向 | 转机器人；A 归零 |
-| `Tuning` | TeleOp | Pedro 官方标定套件（见第 10 节） | 照 Pedro 文档 |
+| `Tuning` | TeleOp | Pedro 官方标定套件（见第 11 节） | 照 Pedro 文档 |
 
 ---
 
@@ -302,6 +316,7 @@ RobotIMU imu = new RobotIMU(hardwareMap);
 odo.setIMU(imu);                        // 航向用 IMU(更准)，位置用死轮
 Move move = new Move(drive);
 CommandScheduler scheduler = new CommandScheduler();
+scheduler.register(odo);                // 里程计每圈自动更新（等待时也不断）
 
 Command routine = new SequentialCommandGroup(
     move.moveToPosition(odo, 24, 0, 0, 3000),   // 走到(24,0) 朝向0° 超时3秒
@@ -336,6 +351,8 @@ new ParallelRaceGroup(
 );
 ```
 
+> **里程计要 register**：`Odometry` 是一个子系统，`scheduler.register(odo)` 之后调度器每圈先更新位姿、再跑命令，所以等待时、TeleOp 里位置也一直是新的。忘了 register 也能跑——`MoveToPositionCommand` 发现这一圈没人更新过就自己更新一次（不会重复读编码器）——但等待期间位置就不会更新了。
+
 > **到位稳定判据**：`MoveToPosition` 不会一进容差就算完，而要在 `POSITION_TOLERANCE` / `HEADING_TOLERANCE` 内**连续保持 `POSITION_SETTLING_MS` 毫秒**才算到位 —— 防止在终点反复抖。嫌慢/嫌抖就调这三个值。
 
 ### 7.3 手动 + 默认命令（见 `FieldCentricTeleOp`）
@@ -366,7 +383,65 @@ while (opModeIsActive()) {
 
 ---
 
-## 8. 手柄：边沿检测 & 按键绑定
+## 8. 路线编辑器：不写代码画自动
+
+一句话：**在网页的场地图上点出路线 → 导出 JSON → 放进项目 → 驱动站选 `Routine Auto（选路线）` 跑。** 不用手写嵌套的命令组。
+
+```
+tools/route-editor/index.html          画路线（浏览器打开，离线可用）
+        │  复制 / 下载 xxx.json
+        ▼
+TeamCode/src/main/assets/routines/     放这里，随部署装上机器人
+        │
+        ▼
+Routine Auto（选路线）                   INIT 时 dpad ↑↓ 选，▶ 开跑
+   └─ RoutineLoader：JSON → SequentialCommandGroup → 调度器
+```
+
+### 8.1 画路线
+- **打开**：双击仓库根目录的 `tools/route-editor/index.html`，比赛现场没网也能用。
+- **操作**：点空地 = 加一个“走到”点；拖点 = 移动；拖红色小圆点 = 改朝向；按住 Shift = 不吸附；方向键微调，Q/E 转 15°；Ctrl/⌘+Z 撤销。
+- **四种步骤**，每种都对应现有的命令：
+
+| 步骤 | 对应的命令 | 说明 |
+|---|---|---|
+| 走到 | `MoveToPositionCommand` | 走到 (x, y)；朝向可以选“保持不变”；超时 0 = 不限时 |
+| 等待 | `WaitCommand` | 停几秒 |
+| 动作 | `RoutineActions` 里登记的命令 | 机构动作，按名字调用（8.3） |
+| 同时执行 | `ParallelCommandGroup` / `ParallelRaceGroup` | “全部完成才继续”或“任一完成就停”；组里最多一个“走到” |
+
+- **坐标**：原点在场地中心，↑ +X、→ +Y，角度逆时针为正，单位英寸——和里程计完全一样。“起点”就是开局时里程计被设成的位姿。
+- **蓝色实线是预测轨迹**：编辑器用 `Constants` 的 PID 默认值模拟了 `MoveToPositionCommand`，所以能看到机器人真实会走的“先斜着走、再直走”的折线，还有每步大概用时、会不会超时、总时间有没有超过 30 秒。速度是估计值，以真车为准；改了 PID 就去编辑器的“预览参数”里同步。
+
+### 8.2 放到机器人上
+1. 点“复制 JSON”（本地打开的编辑器还可以直接“下载 .json”）。
+2. 在 Android Studio 里新建 `TeamCode/src/main/assets/routines/<文件名>.json`，粘贴，部署。仓库里已经有一个 `example_square.json` 可以对照。
+3. 驱动站选 **Routine Auto（选路线）** → INIT → dpad ↑↓ 选路线。屏幕上会列出每一步；**文件有错会在 INIT 时直接说第几步错在哪**，不会等到比赛中途才发现。Dashboard 上也会画出整条路线。上次选的路线会被记住。
+4. 把机器人摆到起点、车头朝向对准，按 ▶。
+
+- **临时试跑不想重新编译**：`adb push xxx.json /sdcard/FIRST/routines/`。同名时机器人存储里的优先（INIT 会显示“来源：机器人存储”），试完记得删掉，否则它会一直盖住 APK 里的版本。
+- **让某条路线单独占一个 OpMode 名字**（比赛时不用选），写三行的子类：
+```java
+@Autonomous(name = "Red Left", group = "Auto")
+public class RedLeftAuto extends RoutineAuto {
+    public RedLeftAuto() { super("red_left.json"); }
+}
+```
+
+### 8.3 机构动作
+有了机构以后，在 [`routine/RoutineActions.java`](routine/RoutineActions.java) 里按名字登记：
+```java
+ArmSubsystem arm = new ArmSubsystem(hardwareMap);
+context.addSubsystem(arm);                                    // 让它每圈 periodic()
+context.addAction("armHigh", () -> new ArmToCommand(arm, Constants.ARM_HIGH));
+```
+再把同样的名字填进编辑器的“动作名单”，编辑“动作”步骤时就能从下拉里选。名字**区分大小写**。
+
+> 文件格式（v1）的完整说明在 [`routine/RoutineLoader.java`](routine/RoutineLoader.java) 顶部注释里。
+
+---
+
+## 9. 手柄：边沿检测 & 按键绑定
 
 **问题**：循环一秒跑 ~50 次，`gamepad1.a` 在你按住时**每一圈都是 true**。所以 `if (gamepad1.a) reset();` 按一下会执行几十次。
 
@@ -398,7 +473,7 @@ scheduler.whileHeld(g, GamepadEx.Button.B, someCommand);     // 按住期间运�
 
 ---
 
-## 9. FTC Dashboard：看位姿 & 实时调参
+## 10. FTC Dashboard：看位姿 & 实时调参
 
 FTC Dashboard 是电脑浏览器里的调试面板。机器人开热点后，开 **`http://192.168.43.1:8080/dash`**。
 
@@ -412,11 +487,11 @@ odometry.updatePosition();
 field.draw(odometry);                       // 画当前位姿
 // 或带目标点: field.draw(x, y, heading, targetX, targetY);
 ```
-`OdometryTest` 和 `AutoExample` 已经接好了。
+`OdometryTest`、`AutoExample` 和 `Routine Auto` 已经接好了（`Routine Auto` 还会画出整条路线）。
 
 ---
 
-## 10. Pedro Pathing：路径跟随
+## 11. Pedro Pathing：路径跟随
 
 [Pedro Pathing](https://pedropathing.com) 是成熟的开源路径跟随库——可以让机器人**沿平滑曲线**自动跑，比我们自己的点到点 `MoveToPosition` 更快更准、还能纠偏。**它和我们现有代码不冲突**：Pedro 管自动里的复杂路径，TeleOp / 命令框架 / 简单点到点照常用我们这套。
 
@@ -477,9 +552,9 @@ public class PedroAutoExample extends LinearOpMode {
 
 ---
 
-## 11. 跑测试
+## 12. 跑测试
 
-`TeamCode/src/test/java` 是**不需要硬件**的 JUnit 测试，覆盖输入处理、里程计、坐标旋转、自动 raw drive、命令调度重入和并行 requirement 冲突；原有 `LogicTests` / `SimulationTests` 也已接进这套测试。
+`TeamCode/src/test/java` 是**不需要硬件**的 JUnit 测试，覆盖输入处理、里程计、坐标旋转、自动 raw drive、命令调度重入和并行 requirement 冲突、路线 JSON 读取（含仓库里的示例文件）、里程计子系统每圈只更新一次；原有 `LogicTests` / `SimulationTests` 也已接进这套测试。
 
 使用 Java 17 运行：
 
@@ -491,7 +566,7 @@ GitHub Actions 也会对每次 push / pull request 自动执行相同检查。
 
 ---
 
-## 12. 常见问题 / 排错
+## 13. 常见问题 / 排错
 
 | 症状 | 大概率原因 / 怎么修 |
 |---|---|
@@ -503,13 +578,16 @@ GitHub Actions 也会对每次 push / pull request 自动执行相同检查。
 | 场地相对方向不对 / 转着转着歪 | `IMU_LOGO/USB_DIRECTION` 错，或开局忘了 `imu.reset()` |
 | 自动冲过头 / 到不了点 | 分别检查 `TRANSLATION_*` / `HEADING_*`：`KP` 太大→震荡，太小→响应慢 |
 | 自动在终点反复抖 | 调 `POSITION_SETTLING_MS` / `POSITION_TOLERANCE` / `HEADING_TOLERANCE` |
-| 按键一下触发好多次 | 用 `GamepadEx.wasJustPressed`（第 8 节），别直接读 `gamepad1.a` |
+| `Routine Auto` 里看不到我的路线 | 文件不在 `TeamCode/src/main/assets/routines/`、扩展名不是 `.json`，或者放进去后没重新部署 |
+| INIT 显示“程序里没有叫 X 的动作” | 去 `RoutineActions.java` 登记这个名字（区分大小写），或改编辑器里的动作名 |
+| 改了路线，机器人跑的还是旧的 | `/sdcard/FIRST/routines/` 里有同名文件盖住了 APK 里的；INIT 会显示来源，删掉它 |
+| 按键一下触发好多次 | 用 `GamepadEx.wasJustPressed`（第 9 节），别直接读 `gamepad1.a` |
 | Gradle sync 后仍报 `com.pedropathing` 找不到 | 检查 maven 源、依赖版本、`compileSdk 34`，再 sync；联网 |
 | 编译报 `javax.swing` 之类 | 不该有了（Swing 模拟器已删）；清理重建 |
 
 ---
 
-## 13. 词汇表
+## 14. 词汇表
 
 | 词 | 意思 |
 |---|---|

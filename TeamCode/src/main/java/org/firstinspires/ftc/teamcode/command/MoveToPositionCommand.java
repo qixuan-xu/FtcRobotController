@@ -34,6 +34,7 @@ public class MoveToPositionCommand implements Command {
     private long lastTime;
     private long settleStart = -1;   // when we first entered tolerance (-1 = not yet)
     private boolean finished = false;
+    private long lastSeenOdometryUpdate;
 
     /**
      * Constructor for MoveToPositionCommand.
@@ -70,6 +71,9 @@ public class MoveToPositionCommand implements Command {
         lastTime = startTime;
         settleStart = -1;
         finished = false;
+        // Treat whatever pose exists right now as "seen": if the scheduler updates odometry before
+        // our first execute(), we use that; otherwise execute() refreshes it itself.
+        lastSeenOdometryUpdate = odometry.getUpdateCount();
     }
 
     @Override
@@ -86,8 +90,13 @@ public class MoveToPositionCommand implements Command {
         double dt = (currentTime - lastTime) / 1000.0;
         lastTime = currentTime;
 
-        // Update odometry position
-        odometry.updatePosition();
+        // Normally the scheduler already refreshed odometry this loop (it is a registered
+        // subsystem). If nobody did — e.g. an OpMode forgot scheduler.register(odometry) — update it
+        // here so the command still works. Never update twice: encoder/IMU reads cost loop time.
+        if (odometry.getUpdateCount() == lastSeenOdometryUpdate) {
+            odometry.updatePosition();
+        }
+        lastSeenOdometryUpdate = odometry.getUpdateCount();
 
         double currentX = odometry.getX();
         double currentY = odometry.getY();

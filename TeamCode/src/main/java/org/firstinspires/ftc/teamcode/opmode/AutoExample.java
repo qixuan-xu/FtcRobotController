@@ -34,6 +34,7 @@ public class AutoExample extends LinearOpMode {
 
         Move move = new Move(drive);
         CommandScheduler scheduler = new CommandScheduler();
+        scheduler.register(odometry); // pose updates every loop, even during waits
         DashboardField field = new DashboardField();
 
         Command routine = new SequentialCommandGroup(

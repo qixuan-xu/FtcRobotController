@@ -6,6 +6,8 @@ import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 
 import org.firstinspires.ftc.teamcode.sensor.Odometry;
 
+import java.util.List;
+
 /**
  * Draws the robot pose on the FTC Dashboard field overlay (and graphs x/y/heading).
  *
@@ -52,6 +54,36 @@ public class DashboardField {
         Canvas canvas = packet.fieldOverlay();
         canvas.setStroke("#4CAF50");
         canvas.strokeCircle(targetX, targetY, 1.0);
+        drawRobot(canvas, x, y, headingRad);
+
+        packet.put("x (in)", x);
+        packet.put("y (in)", y);
+        packet.put("heading (deg)", Math.toDegrees(headingRad));
+
+        dashboard.sendTelemetryPacket(packet);
+    }
+
+    /**
+     * Draws a planned route (start point, then each target) and the robot on top of it.
+     * @param waypoints {x, y} points in order, e.g. {@code LoadedRoutine.waypoints}
+     */
+    public void drawRoute(double x, double y, double headingRad, List<double[]> waypoints) {
+        TelemetryPacket packet = new TelemetryPacket();
+        Canvas canvas = packet.fieldOverlay();
+        if (waypoints != null && waypoints.size() > 1) {
+            double[] xs = new double[waypoints.size()];
+            double[] ys = new double[waypoints.size()];
+            for (int i = 0; i < waypoints.size(); i++) {
+                xs[i] = waypoints.get(i)[0];
+                ys[i] = waypoints.get(i)[1];
+            }
+            canvas.setStroke("#9E9E9E");
+            canvas.strokePolyline(xs, ys);
+            canvas.setStroke("#4CAF50");
+            for (int i = 1; i < xs.length; i++) {
+                canvas.strokeCircle(xs[i], ys[i], 1.0);
+            }
+        }
         drawRobot(canvas, x, y, headingRad);
 
         packet.put("x (in)", x);
