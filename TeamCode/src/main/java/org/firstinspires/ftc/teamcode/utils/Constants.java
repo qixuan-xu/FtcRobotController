@@ -56,6 +56,9 @@ public final class Constants {
     public static double DISTANCE_TOLERANCE = 0.1;   // 直线距离容差 (inch), 用于 MoveDistance
     // 必须在容差内连续保持这么久才算"到位", 防止终点附近来回抖动。
     public static long POSITION_SETTLING_MS = 150;
+    // [调优] 途经点（不停车）半径 (inch)：进入这个范围就开向下一个点。太小会在点附近绕圈，
+    // 太大会提前拐弯、切角。只影响路线里勾了"途经"的点。
+    public static double PASS_RADIUS = 6.0;
 
     // ========== Odometry (里程计) ==========
     // 三轮死轮里程计参数，用于机器人位置追踪
@@ -111,6 +114,12 @@ public final class Constants {
     // 5.0 表示约 0.2 秒从 0 爬到满功率。
     public static double MAX_ACCELERATION = 5.0;
     public static boolean DRIVE_SLEW_ENABLED = true;  // 仅 TeleOp 路径使用；自动 raw drive 不受影响
+
+    // [校准] 横移补偿：麦轮横移通常比前进慢（滚子打滑）。所有横移指令乘这个系数，
+    // 让同样大小的指令走出同样的速度——自动斜着走才是直线，场地驾驶的方向也更准。
+    // 跑 "Calib: Strafe" 标定（屏幕上直接给建议值）；手动和自动都生效，Pedro 有自己的标定不受影响。
+    // 1.0 = 不补偿；常见 1.05 ~ 1.25。
+    public static double STRAFE_MULTIPLIER = 1.0;
 
     // ========== Robot Dimensions (机器人尺寸) ==========
     // 根据实际机器人更新这些值

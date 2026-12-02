@@ -62,7 +62,7 @@ CommandScheduler ─跑─▶ 命令(MoveToPosition / 命令组) ─▶ DriveSub
    Encoder ×3 ─▶ Odometry ──(位置 x/y/航向)──▶ 命令
    RobotIMU ───(航向融合，更准)──────────────▶ Odometry
    PID ─▶ 命令          Constants ─▶ PID / Odometry / DriveHardware / DriveMath
-   ※ 需要平滑曲线路径时，自动那层换成 Pedro Pathing（见 ROBOT_GUIDE §10）
+   ※ 需要平滑曲线路径时，自动那层换成 Pedro Pathing（见 ROBOT_GUIDE §9）
 ```
 
 关键规则（命令框架）：一个子系统同一时刻只归一条命令；需求不冲突的命令并行跑（开车 + 动机构同时）；抢同一子系统则后者打断前者。
@@ -77,7 +77,7 @@ CommandScheduler ─跑─▶ 命令(MoveToPosition / 命令组) ─▶ DriveSub
 6. `command/MoveToPositionCommand.java` —— 综合应用（里程计 + PID + 坐标旋转 + 到位判据）。
 7. `utils/Constants.java` —— 查看所有可调机器人参数。
 8. `TeamCode/src/test/java` —— 用 Gradle/JUnit 自动验证坐标、调度器和控制行为。
-9. （进阶）`pedroPathing/` + ROBOT_GUIDE §10 —— 路径跟随。
+9. （进阶）`pedroPathing/` + ROBOT_GUIDE §9 —— 路径跟随。
 
 ## 4. 目录职责速查
 

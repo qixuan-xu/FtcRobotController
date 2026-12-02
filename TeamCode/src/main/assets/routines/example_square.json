@@ -8,6 +8,8 @@
     { "type": "wait", "seconds": 0.3 },
     { "type": "moveTo", "x": 24, "y": 24, "heading": 90, "timeout": 3 },
     { "type": "wait", "seconds": 0.3 },
-    { "type": "moveTo", "x": 0, "y": 0, "heading": 0, "timeout": 4 }
+    { "type": "moveTo", "x": 0, "y": 24, "heading": 90, "timeout": 3 },
+    { "type": "wait", "seconds": 0.3 },
+    { "type": "moveTo", "x": 0, "y": 0, "heading": 0, "timeout": 3 }
   ]
 }

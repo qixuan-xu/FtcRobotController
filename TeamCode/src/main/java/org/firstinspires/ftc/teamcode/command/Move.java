@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.command;
 import org.firstinspires.ftc.teamcode.sensor.Encoder;
 import org.firstinspires.ftc.teamcode.sensor.Odometry;
 import org.firstinspires.ftc.teamcode.subsystem.DriveSubsystem;
+import org.firstinspires.ftc.teamcode.utils.Constants;
 
 /**
  * FTC Robot Movement Command Factory
@@ -58,5 +59,18 @@ public class Move {
     public MoveToPositionCommand moveToPosition(Odometry odometry, double targetX, double targetY,
                                               double targetHeading, long timeoutMs) {
         return new MoveToPositionCommand(drive, odometry, targetX, targetY, targetHeading, timeoutMs);
+    }
+
+    /**
+     * Create a pass-through point: drive at full speed toward (x, y) and hand over to the next
+     * command once within {@code Constants.PASS_RADIUS}, without stopping or settling.
+     * Must be followed directly by another move command, otherwise the robot keeps driving.
+     * @param targetHeading target heading in degrees ({@link MoveToPositionCommand#KEEP_HEADING} to keep)
+     * @param timeoutMs timeout in milliseconds (0 = no timeout)
+     */
+    public MoveToPositionCommand moveThrough(Odometry odometry, double targetX, double targetY,
+                                             double targetHeading, long timeoutMs) {
+        return new MoveToPositionCommand(drive, odometry, targetX, targetY, targetHeading, timeoutMs)
+                .passThrough(Constants.PASS_RADIUS);
     }
 }

@@ -1,361 +1,373 @@
 # 机器人程序指南 (ROBOT_GUIDE)
 
-这是这套 FTC 程序的**使用 + 调参 + 扩展**说明书。
-
-- **新手**：从头往下读，照着 [3 快速上手](#3-快速上手让机器人动起来) → [4 第一次上机](#4-第一次上机标定五步) 一步步做。
-- **老手 / 查东西**：用下面目录跳转。不懂的词看最后的 [词汇表](#14-词汇表)。
-
-> 一条总原则：**所有能调的数字都在一个文件里 —— [`utils/Constants.java`](utils/Constants.java)**。里面用 `[必调]`（不改跑不正常）、`[校准]`（按硬件型号填）、`[调优]`（看手感/效果）标了优先级。
+我们队 FTC 程序的使用手册：开车、标定、写自动、调参。**代码是唯一标准**，手册和代码对不上时以代码为准，并顺手改手册。
 
 ### 目录
-1. [整体怎么运作（心智模型）](#1-整体怎么运作心智模型)
-2. [项目结构速览](#2-项目结构速览)
-3. [快速上手：让机器人动起来](#3-快速上手让机器人动起来)
-4. [第一次上机：标定五步](#4-第一次上机标定五步)
-5. [调参参考：Constants 全清单](#5-调参参考constants-全清单)
-6. [OpMode 一览](#6-opmode-一览)
-7. [命令框架（子系统 / 命令 / 调度器）](#7-命令框架子系统--命令--调度器)
-8. [路线编辑器：不写代码画自动](#8-路线编辑器不写代码画自动)
-9. [手柄：边沿检测 & 按键绑定](#9-手柄边沿检测--按键绑定)
-10. [FTC Dashboard：看位姿 & 实时调参](#10-ftc-dashboard看位姿--实时调参)
-11. [Pedro Pathing：路径跟随](#11-pedro-pathing路径跟随)
-12. [跑测试](#12-跑测试)
-13. [常见问题 / 排错](#13-常见问题--排错)
-14. [词汇表](#14-词汇表)
+0. [这份手册怎么读](#0-这份手册怎么读)
+1. [30 秒看懂程序怎么跑](#1-30-秒看懂程序怎么跑)
+2. [快速上手：先把车开起来](#2-快速上手先把车开起来)
+3. [第一次上机：标定六步](#3-第一次上机标定六步)
+4. [写自动](#4-写自动)：[选写法](#41-先选写法) · [路线编辑器](#42-路线编辑器推荐) · [Java 命令组](#43-用-java-写命令组) · [走到点是怎么走的](#44-走到点是怎么走的)
+5. [手动驾驶和按键](#5-手动驾驶和按键)
+6. [新赛季加机构](#6-新赛季加机构)
+7. [调参参考：Constants 一览](#7-调参参考constants-一览)
+8. [调试工具：FTC Dashboard 和 telemetry](#8-调试工具ftc-dashboard-和-telemetry)
+9. [Pedro Pathing（进阶，可选）](#9-pedro-pathing进阶可选)
+10. [开发环境、版本与测试](#10-开发环境版本与测试)
+11. [常见问题](#11-常见问题)
+12. [附录：项目结构和词汇表](#12-附录项目结构和词汇表)
 
 ---
 
-## 1. 整体怎么运作（心智模型）
+## 0. 这份手册怎么读
 
-一句话：**OpMode 是入口，它每个循环让"调度器"跑"命令"，命令操作"子系统"，子系统给电机发功率；所有数字参数都来自 Constants。**
+| 我要…… | 读这些 |
+|---|---|
+| 先把车开起来 | 2 |
+| 新车 / 换了硬件 | 2 → 3 |
+| 写自动 | 4 |
+| 改手动、加按键 / 加机构 | 1 → 5 / 6 |
+| 查参数 / 出问题 / 查词 | 7 / 11 / 12 |
 
-```
-  你按手柄 / 自动开始
-         │
-         ▼
-   OpMode  ← 一个可运行程序 (@TeleOp 手动 / @Autonomous 自动)
-         │  循环里反复调用
-         ▼
-   CommandScheduler  ← 调度器：同时管多条命令
-         │   每条命令"占用"它需要的子系统(谁也别抢谁)
-         ▼
-   Command  ← 一个动作：走到某点 / 抬臂 / 等待…
-         │   发指令给
-         ▼
-   Subsystem  ← 子系统：底盘 / 机械臂 / intake …
-         │   输出功率
-         ▼
-   电机 / 舵机 / 传感器
-         ▲
-         │  所有可调数字
-   Constants.java
-```
+**三条总原则**
 
-两种用法都基于这套：
-- **手动 (TeleOp)**：底盘的"默认命令"读手柄驱动；你按键再触发别的命令。
-- **自动 (Autonomous)**：把一串命令拼成"命令组"丢给调度器跑。
-- **自动，不写代码**：在[路线编辑器](#8-路线编辑器不写代码画自动)里点出路线，`Routine Auto` 读 JSON 自动拼成命令组。
-
-> 不想用调度器也行：最简单的手动 OpMode（`MecanumTeleOp`）直接调 `drive.drive(前, 横, 转)`，不碰命令框架。
+1. **可调数字都在 [`utils/Constants.java`](utils/Constants.java)**（下文简称 `Constants`）。Pedro 有一个同名的 [`pedroPathing/Constants.java`](pedroPathing/Constants.java)，import 时看清包名。
+2. **坐标约定**：+X = 前，+Y = **右**，角度**逆时针为正**，单位英寸和度。所以朝向 90° 是车头朝**左**，−90° 才朝右。Pedro 例外，它的 +Y 朝左（见 9）。
+3. **在 FTC Dashboard 上改的值只在内存里**：重启 App、断电、重新部署都会变回 `Constants.java` 里的值。**调好一定抄回 `Constants.java`。**
 
 ---
 
-## 2. 项目结构速览
+## 1. 30 秒看懂程序怎么跑
 
-代码按"从上到下、从抽象到底层"分了几个文件夹。打个比方：开车时你只管踩油门、打方向（`opmode/`），不用管发动机里怎么烧油（`hardware/`）。
-
-**新手先认识两个就够**，其它等用到再回来翻：
-- **`opmode/`** —— 你在驱动站里点的那些程序（开车、自动、标定都在这）。
-- **`utils/Constants.java`** —— 所有要调的数字（电机名字、方向、PID…）集中在这一个文件。
-
-大致分层（上面那层"使唤"下面那层）：
+- **OpMode**：驱动站上能点的一个程序（`@TeleOp` 手动 / `@Autonomous` 自动）。
+- **子系统 (Subsystem)**：一个机构，比如底盘、手臂。里程计也是子系统，但只被读取。
+- **命令 (Command)**：一件要做的事（走到某点、抬臂、等 0.3 秒），用 `getRequirements()` 声明要用哪些子系统。
+- **调度器 (CommandScheduler)**：每圈安排所有命令，保证一个子系统同一时间只归一条命令。
 
 ```
-opmode/                      你点的程序（入口）
-   │ 用
-command/ + subsystem/        做什么动作 + 对哪个机构做
-   │ 用
-control/ hardware/ sensor/   怎么算功率、驱动电机、读传感器
-   │ 读
-utils/Constants              所有可调数字
+OpMode（INIT → ▶ START → 循环，每圈调用一次 scheduler.run()）
+   ▼
+调度器每圈：① 调用所有已 register 子系统的 periodic()   ← 里程计在这里更新位置
+            ② 执行正在跑的命令，跑完的移走
+            ③ 空着的子系统补上它的默认命令（比如底盘读手柄）
+   ▼
+命令 ──用──▶ 子系统 ──▶ 电机 / 舵机 / 传感器
 ```
 
-完整清单（用到再查）：
+三条规则：
+- 用不同子系统的命令**同时跑**：开车的同时抬臂。
+- 新命令要用正忙的子系统，会**打断**旧命令（旧命令收到 `end(true)`），新命令接管；子系统空下来后默认命令自动接上。
+- **命令组从开始到结束一直占着组里所有子系统**，哪怕当前这一步只用其中一个。
 
-```
-opmode/      ← 机器人入口（你部署后在驱动站看到的就是这些）
-  MecanumTeleOp        手动驾驶（机器人坐标系，最简，不用调度器）
-  FieldCentricTeleOp   手动驾驶（场地坐标系，用 IMU + 调度器 + 默认命令）
-  AutoExample          自动示例（命令组 + 里程计 + IMU）
-  RoutineAuto          ★ 跑路线编辑器画的 JSON 路线（INIT 时 dpad 选），不用写代码 ★
-  MyTeleOp / MyAuto    复制用的模板（中文注释）
-  MotorDirectionTest   标定：驱动电机方向/名称
-  OdometryTest         标定：死轮方向/几何（+ Dashboard 画位姿）
-  ImuTest              标定：IMU 朝向
-
-control/     ← 控制层
-  TeleOpController     forward/strafe/turn → 四轮功率（死区/曲线/加速度限制）
-  PID                  通用 PID 闭环控制器
-
-subsystem/   ← 子系统（机构的统一接入点）
-  Subsystem            子系统接口（periodic()）
-  DriveSubsystem       底盘子系统（包住 TeleOpController）
-  ExampleSubsystem     ★ 机构模板：赛季揭晓后照它加新机构 ★
-
-command/     ← 命令框架
-  Command, CommandScheduler   命令接口 + 多子系统并发调度器（含按键绑定）
-  DefaultDriveCommand          底盘默认命令（手柄驱动）
-  Move                         移动命令工厂
-  MoveDistanceCommand          走指定距离（编码器反馈）
-  MoveToPositionCommand        走到坐标（里程计反馈，带到位稳定判据）
-  MoveSpeedTimeCommand         按速度走固定时间
-  Sequential/Parallel/ParallelRaceCommandGroup   顺序 / 并行 / 竞速(超时)
-  WaitCommand, InstantCommand  等待 / 一次性动作
-
-input/       ← 输入
-  InputProcessor      死区 + 曲线
-  GamepadEx           边沿检测手柄（wasJustPressed…）
-  Toggle              开关锁存（按一下翻一次）
-
-sensor/      ← 传感器
-  Encoder             编码器（死轮里程计 / 驱动距离）
-  Odometry            三轮死轮里程计（可融合 IMU 航向）；也是子系统，register 后每圈自动更新
-  RobotIMU            Hub 内置 IMU 封装
-  Potentiometer       模拟电位器（有限行程机构用，如臂/伸缩）
-
-hardware/    ← 硬件层
-  DriveHardware       四个驱动电机
-  DriveMath           麦轮解算 + 场地→机器人坐标旋转
-
-utils/       ← 工具
-  Constants           ★ 所有可调参数都在这 ★
-  DashboardField      把位姿画到 FTC Dashboard 场地图
-  MathUtils           数学工具
-  SlewRateLimiter     加速度限制器
-
-routine/     ← 路线文件（第 8 节）
-  RoutineLoader       JSON → 命令组；文件格式说明在它顶部注释
-  RoutineActions      ★ 新赛季在这里按名字登记机构动作 ★
-  RoutineFiles        找路线文件（assets/routines/ 和 /sdcard/FIRST/routines/）
-  RoutineContext, LoadedRoutine, RoutineException
-
-pedroPathing/  ← Pedro 路径跟随（外部库，见第 11 节）
-src/main/assets/routines/  ← 路线 JSON 放这里（随部署装上）
-../tools/route-editor/     ← 路线编辑器网页（仓库根目录下，双击用浏览器打开）
-src/test/java/ ← JUnit：坐标、控制、调度器、里程计、Pedro 坐标转换
-```
+不用调度器也能写：`Mecanum TeleOp` 在循环里直接调 `drive.drive(前, 横, 转)`。
 
 ---
 
-## 3. 快速上手：让机器人动起来
+## 2. 快速上手：先把车开起来
 
-只想先把车开起来？三步：
+### 2.1 装环境、部署
 
-1. **接线 + 配置名字**：在驱动站 **Configure Robot** 里把四个驱动电机命名为 `FL` `FR` `RL` `RR`（和 [`Constants`](utils/Constants.java) 里默认名一致）。
-2. **部署**：Android Studio 点 Run，装到 Robot Controller。
-3. **开车**：驱动站 OpMode 列表选 **`Mecanum TeleOp`** → INIT → ▶：
-   - **左摇杆** = 平移（前后 + 左右横移）
-   - **右摇杆 X** = 转向
+1. 装 **Android Studio 2025.1.3 或更新版**，打开**仓库根目录**（有 `gradlew` 的那层）。
+2. Settings → Build Tools → Gradle → **Gradle JDK** 选 17 或更新（自带的 jbr-21 就行），点 **Sync Now**（第一次要联网）。
+3. 用 USB 线连 Control Hub；或电脑连 Hub 的 Wi-Fi，在 Terminal 运行 `adb connect 192.168.43.1:5555`。
+   - 提示找不到 adb 就写全路径：Mac `~/Library/Android/sdk/platform-tools/adb`，Windows `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`。
+4. 运行配置选 `TeamCode`，点 Run ▶。驱动站 TeleOp 列表出现 `Mecanum TeleOp` 就成功了。
 
-如果有的轮子转反了（推前进却往后/原地打转），别急——下一节标定专门修这个。
+### 2.2 配置设备名
 
-> 只开车的话只需要四个驱动电机。里程计、IMU、死轮是自动和场地相对驾驶才用到的。
+在驱动站 ⋮ → **Configure Robot** → New → **Scan**，按下表起名（必须和 `Constants` 一字不差），一路 Done → **Save**，确认顶部显示的是这个配置（不是就点 **Activate**）。
 
----
+| 设备 | 配置成 | 默认名 |
+|---|---|---|
+| 左前 / 右前 / 左后 / 右后驱动电机 | 电机 | `FL` `FR` `RL` `RR` |
+| 左、右平行死轮，后横向死轮 | 电机（死轮插在电机的编码器口上） | `odoLeft` `odoRight` `odoBack` |
+| IMU | IMU（在 I2C Bus 0，扫描时一般自动生成） | `imu` |
 
-## 4. 第一次上机：标定五步
+- **IMU 不用另买、不用接线**，它就在 Control Hub / Expansion Hub 里面。
+- 死轮最好插在没接驱动电机的端口（原因见第 2 步的警告）。
+- 名字或类型不对，用到它的 OpMode 一 INIT 就报 `Unable to find a hardware device…`。
 
-"标定" = 把程序里的参数和你这台**真机器人**对上号。新车第一次跑，按下面顺序走一遍——**每步修好了再下一步**。每步都有一个专门的小程序（驱动站里 group 叫 **Calibration**）。
+### 2.3 绑定手柄，开车
 
-```
-①电机方向  →  ②死轮  →  ③IMU  →  ④场地驾驶  →  ⑤自动
-  能开车        位置准     朝向准     验证融合       调 PID
-```
+1. 绑定 1 号手柄：Logitech / Xbox 按住 **Start** 再按 **A**；PS4 按住 **Options** 再按 **×**。驱动站显示 User 1 就对了。
+2. **先把车架空**（轮子离地），选 **`Mecanum TeleOp`** → INIT → ▶。左摇杆平移，右摇杆左右转向。
+3. 轮子转反了先别急，第 1 步专门修这个。
 
-一眼看全（细节在下面每一步）：
+### 2.4 驱动站上的 OpMode 一览
 
-| 步 | 跑哪个 OpMode | 看什么 | 不对就改 |
+“全部”= 4 驱动电机 + 3 死轮 + `imu`，缺一个 INIT 就报错。
+
+| 驱动站显示名 | 分组 | 用途 | 需要的硬件 |
 |---|---|---|---|
-| ① | `Calib: Motor Direction` | 按 A/B/X/Y，每个轮子都该向前转 | `FL/FR/RL/RR_REVERSED` |
-| ② | `Calib: Odometry` | 前进 left/right 增大、右移 back 增大；距离/转圈准不准 | `ODO_*_REVERSED` / `ODO_TICKS…` / `TRACK_WIDTH` / `LATERAL_OFFSET` |
-| ③ | `Calib: IMU` | 逆时针转 heading 增大 | `IMU_LOGO/USB_DIRECTION` |
-| ④ | `Field-Centric TeleOp` | 往前推车朝同一方向走（不看车头） | 不对就回查 ②③ |
-| ⑤ | `Auto Example` | 走方形回原点准不准 | `TRANSLATION_*` / `HEADING_*` + 容差 |
+| `Mecanum TeleOp` | Drive | 最简手动驾驶，车头为前 | 4 电机 |
+| `Field-Centric TeleOp` | Drive | 场地相对驾驶，OPTIONS（Logitech / Xbox 为 Start）重设前方 | 4 电机 + `imu` |
+| `My TeleOp` | Template | 手动模板 | 4 电机 |
+| `Calib: Motor Direction` | Calibration | 标定 ① | 4 电机 |
+| `Calib: Odometry` | Calibration | 标定 ② | 3 死轮 |
+| `Calib: IMU` | Calibration | 标定 ③ | `imu` |
+| `Calib: Strafe` | Calibration | 标定 ④ | 全部 |
+| `Tuning` | Pedro Pathing | Pedro 标定套件 | 4 电机 + 3 死轮 |
+| `Auto Example` | Auto | 走 24 英寸正方形，标定 ⑥ | 全部 |
+| `Routine Auto（选路线）` | Auto | 跑路线编辑器做的路线 | 全部 |
+| `My Auto` | Template | 自动模板 | 全部 |
 
-### 第 1 步：驱动电机方向 → 跑 `Calib: Motor Direction`
-- 按住 **A / B / X / Y** 分别只转 **FL / FR / RL / RR** 一个轮子。
-- 每个轮子都应该"向前"转。**哪个反了，去 `Constants` 翻它的 `FL/FR/RL/RR_REVERSED`**（`true`↔`false`）。
-- 如果按 A 转的不是左前轮，说明设备名接错了，改配置或 `*_NAME`。
-- ✅ 过了这步，`Mecanum TeleOp` 就能正常开了。
-
-### 第 2 步：死轮方向 + 几何 → 跑 `Calib: Odometry`
-- telemetry 显示三个死轮的原始读数 + 融合位姿；同时 Dashboard 会画出机器人（见第 10 节）。
-- 手推机器人验证方向，不对就翻 `ODO_*_REVERSED`：
-  - **向前推** → `left` 和 `right` 读数都**增大**
-  - **向右平移** → `back` 读数**增大**
-- 校核几何（用卷尺 + 实测）：
-  - 推固定距离，看 `x` 准不准 → 不准调 `ODO_TICKS_PER_REVOLUTION` / `ODO_WHEEL_DIAMETER`
-  - 原地转一整圈，看 `heading` 回没回到 360° → 不准调 `TRACK_WIDTH`
-  - 纯平移时位置乱漂 → 调 `LATERAL_OFFSET`
-- 按 **A** 重置位姿到 (0,0,0)。
-
-### 第 3 步：IMU 朝向 → 跑 `Calib: IMU`
-- 转动机器人，**逆时针 (CCW) 转时 heading 应增大**。
-- 方向不对/乱跳 → 改 `IMU_LOGO_DIRECTION` / `IMU_USB_DIRECTION`，让它们匹配 Hub 实际安装方向（取值 `UP/DOWN/LEFT/RIGHT/FORWARD/BACKWARD`）。
-- 按 **A** 把当前朝向归零。
-
-### 第 4 步：场地相对驾驶 → 跑 `Field-Centric TeleOp`
-- 左摇杆方向相对**场地**（不管车头朝哪，往前推就朝同一方向走）。
-- **OPTIONS 键**：把当前朝向设为"场地前方"。验证 IMU + 命令框架都通了。
-
-### 第 5 步：自动 → 跑 `Auto Example`
-- 演示走个方形再回原点。分别调 `TRANSLATION_KP/KI/KD`、`HEADING_KP/KI/KD` 和到位容差（见第 5 节）。
-- 想要平滑曲线路径 → 上 Pedro（第 11 节）。
+比赛推荐 `Field-Centric TeleOp`：车头朝哪都一样，摇杆往前推车就往远离驾驶员的方向走。前提是 IMU 标好，按 ▶ 时车头对准场地前方。
 
 ---
 
-## 5. 调参参考：Constants 全清单
+## 3. 第一次上机：标定六步
 
-全项目坐标约定：`+X` 向机器人前方、`+Y/strafe` 向右、heading/turn 逆时针为正。手柄右摇杆向右是顺时针输入，TeleOp 会在边界处自动取反。
+**标定** = 跑小程序，把参数和这台真车对上号。按顺序做，**每步过关再做下一步**。
 
-### 5.1 设备名（驱动站 Configure Robot 里必须一字不差）
+**开始前**：电脑连机器人 Wi-Fi，打开 FTC Dashboard `http://192.168.43.1:8080/dash`，在 Configuration 里展开 `Constants` 改值。**改完要提交**：数字按回车，勾选框点旁边的 Save。有的值立刻生效，有的要停止后重新 INIT，每步都写了。
 
-| 设备 | 类型 | 默认名 (Constants) |
-|------|------|--------------------|
-| 左前驱动电机 | DcMotor | `FL` |
-| 右前驱动电机 | DcMotor | `FR` |
-| 左后驱动电机 | DcMotor | `RL` |
-| 右后驱动电机 | DcMotor | `RR` |
-| 左平行死轮 | DcMotor（编码器口） | `odoLeft` |
-| 右平行死轮 | DcMotor（编码器口） | `odoRight` |
-| 后横向死轮 | DcMotor（编码器口） | `odoBack` |
-| 内置 IMU | IMU | `imu` |
+| 步 | OpMode | 改哪些常数 |
+|---|---|---|
+| ① 电机方向 | `Calib: Motor Direction` | `FL/FR/RL/RR_REVERSED` |
+| ② 死轮 | `Calib: Odometry` | `ODO_*_REVERSED`、`ODO_WHEEL_DIAMETER`、`TRACK_WIDTH`、`LATERAL_OFFSET` |
+| ③ IMU | `Calib: IMU` | `IMU_LOGO_DIRECTION`、`IMU_USB_DIRECTION` |
+| ④ 横移补偿 | `Calib: Strafe` | `STRAFE_MULTIPLIER` |
+| ⑤ 验证场地驾驶 | `Field-Centric TeleOp` | 回查 ①③④ |
+| ⑥ 自动 PID | `Auto Example` | `TRANSLATION_*`、`HEADING_*` |
 
-> 死轮编码器插在电机编码器口上，靠 `getCurrentPosition()` 读数，所以配置时按 **DcMotor** 配。
+### 第 1 步：电机方向
 
-### 5.2 参数清单（按优先级）
+1. 车架空，跑 `Calib: Motor Direction`。按住 **A / B / X / Y** 分别只让 **FL / FR / RL / RR** 以功率 0.3 转。
+2. **对**：每个轮子都向“前”转。
+3. **不对**：翻那个轮子的 `*_REVERSED`（立刻生效）。按 A 转的不是左前轮，说明名字接错了，改配置或 `*_NAME`（重新 INIT）。
 
-| 标记 | 参数 | 怎么定 |
-|------|------|--------|
-| **[必调]** | `FL/FR/RL/RR_NAME` | 和配置里的名字一致 |
-| **[必调]** | `FL/FR/RL/RR_REVERSED` | 第 1 步标定：四轮都要"正功率前进" |
-| **[必调]** | `TRACK_WIDTH` | 卷尺量左右两平行死轮间距 (inch) |
-| **[必调]** | `LATERAL_OFFSET` | 后横向死轮到旋转中心的前后距离 (inch)，在中心后方为负 |
-| **[必调]** | `ODO_LEFT/RIGHT/BACK_NAME` | 和配置里一致 |
-| **[必调]** | `ODO_*_REVERSED` | 第 2 步标定：前进 left/right 增大、右移 back 增大 |
-| **[必调]** | `ODO_TICKS_PER_REVOLUTION` / `ODO_WHEEL_DIAMETER` | 按死轮型号填（默认 REV through-bore + 35mm 轮） |
-| **[必调]** | `IMU_LOGO_DIRECTION` / `IMU_USB_DIRECTION` | 第 3 步标定：按 Hub 安装方向 |
-| **[必调]** | `IMU_NAME` | 和配置里一致 |
-| [校准] | `TICKS_PER_REVOLUTION` / `WHEEL_DIAMETER` | 驱动电机规格，`MoveDistance` 用 |
-| [调优] | `DRIVE_KP/KI/KD` | `MoveDistance` 距离 PID |
-| [调优] | `TRANSLATION_KP/KI/KD` | `MoveToPosition` X/Y（inch）PID |
-| [调优] | `HEADING_KP/KI/KD` | `MoveToPosition` 航向（degree）PID |
-| [调优] | `POSITION_TOLERANCE` / `HEADING_TOLERANCE` / `POSITION_SETTLING_MS` | 自动到位的容差 + 稳定时间 |
-| [调优] | `DISTANCE_TOLERANCE` | `MoveDistance` 到位容差 |
-| [调优] | `DEADZONE` / `CURVE_POWER` | 摇杆死区 / 输入曲线（手感） |
-| [调优] | `MAX_ACCELERATION` / `DRIVE_SLEW_ENABLED` | 加速度限制（防打滑/护齿轮） |
+### 第 2 步：死轮
 
-### 5.3 PID 调法
-1. 先 `KI = KD = 0`，慢慢加 `KP`，直到机器人在目标附近**刚开始来回震荡**。
-2. 加 `KD` 把震荡压下去（变稳）。
-3. 如果**总差一点点到不了**目标，再加一点点 `KI`。
-4. 典型范围：`KP 0.1~1.0`、`KI 0~0.1`、`KD 0.01~0.5`。
+**死轮**是不驱动、只测距离的带编码器小轮：左右两个平行轮测前进和转动，后面一个横向轮测横移。**里程计**用它们算出位姿（x、y、朝向）。
 
-> **加速度限制 (slew)**：默认只作用于 TeleOp，单位是“每秒功率变化量”；自动命令走 raw drive，天然绕过摇杆死区、曲线和 slew。
+跑 `Calib: Odometry`（这个程序**不用 IMU**，朝向全靠死轮）。屏幕上 `pod left/right/back (in)` 是三个死轮各走了多少英寸，`pose` 是 x、y 和 h（朝向，度）。按 **A** 清零。
+
+**查方向**（手推）：
+
+| 动作 | 应该看到 | 不对就改 |
+|---|---|---|
+| 向前推 | `left`、`right` 都增大 | `ODO_LEFT_REVERSED` / `ODO_RIGHT_REVERSED` |
+| 向右平推 | `back` 增大 | `ODO_BACK_REVERSED` |
+| 原地逆时针转 | `h` 变大 | 前推正常但 `h` 变小：左右死轮接反了，改配置或 `ODO_LEFT_NAME` / `ODO_RIGHT_NAME`，**别**翻 `REVERSED` |
+
+**查距离**：
+- **直线**：沿卷尺推 48 英寸，`x` 应接近 48。不准就改 `ODO_WHEEL_DIAMETER`：新值 ≈ 旧值 × 实际 ÷ 显示。
+- **转一圈**：按 A，原地**逆时针**转一整圈，`h` 应回到 0° 附近（半圈时从 +180 跳到 −180 是正常的）。偏了就改 `TRACK_WIDTH`：新值 ≈ 旧值 × (360 + h) ÷ 360。
+- **原地转不漂**：原地转几圈，`x`、`y` 应一直在 0 附近。跟着画圈就调 `LATERAL_OFFSET`（后死轮到旋转中心的前后距离，前正后负）：按 A，逆时针转 90°，新值 ≈ 旧值 − y。它只在转动时起作用，纯平移漂移和它无关。
+
+`TRACK_WIDTH`、`LATERAL_OFFSET` 立刻生效；`ODO_*_REVERSED`、`ODO_WHEEL_DIAMETER`、`ODO_*_NAME` 要重新 INIT。
+
+> **警告：死轮和驱动电机共用端口时**，SDK 会按那个电机的方向给编码器读数取反。`Calib: Odometry` 不设电机方向，而其它程序会按 `*_REVERSED` 设。所以如果那个电机 `*_REVERSED = true`（默认 `FL`、`RL`），这里标出的 `ODO_*_REVERSED` 要**再取反一次**。能分开接就分开接，必须共用就优先用 `FR` / `RR` 的口。
+
+### 第 3 步：IMU
+
+1. 跑 `Calib: IMU`，屏幕显示 `heading`，按住 **A** 归零。
+2. **对**：**逆时针**转，heading 增大。
+3. **不对**：改 `IMU_LOGO_DIRECTION`（Hub 上 REV logo 朝向）和 `IMU_USB_DIRECTION`（USB 口朝向），取值 `UP` `DOWN` `LEFT` `RIGHT` `FORWARD` `BACKWARD`，两者不能同轴。改完重新 INIT。
+
+### 第 4 步：横移补偿
+
+麦轮横移一般比前进慢。`STRAFE_MULTIPLIER` 把横移指令放大，让两者一样快：自动斜着走才是直线，场地驾驶斜推才准。
+
+1. 先做完第 2、3 步。车前方和右侧各留约 30 英寸。
+2. 跑 `Calib: Strafe`。按 **A** 往前开、按 **B** 往右横移（都是功率 0.4、1.25 秒），每测一次把车摆回来。屏幕显示两段距离和 `建议 STRAFE_MULTIPLIER`。
+3. 把建议值填进 Dashboard（立刻生效），再按一次 B：横移距离应和前进距离差不多。最后抄回 `Constants.java`。
+
+只认 0.5 ~ 2.0，超出会被当成 1.0（不补偿）。常见 1.05 ~ 1.25。
+
+### 第 5 步：验证场地驾驶
+
+1. 跑 `Field-Centric TeleOp`，车头对准场地前方再按 ▶。
+2. **对**：随便转车，推前就往前、推右就往右。开歪了把车头摆正，按 **OPTIONS**（Logitech / Xbox 是 **Start**）重新归零。
+3. **不对**：整体方向错回查 ①③，斜推偏回查 ④。
+
+### 第 6 步：自动 PID
+
+1. 跑 `Auto Example`：走一个 24 英寸正方形，(24, 0) → (24, 24) 并转到 90° → (0, 24) → 回 (0, 0) 转回 0°，每个角停 0.3 秒，每段超时 3 秒。前方和右侧各留 24 英寸加一个车身。
+2. **对**：每个角都在超时前自己停稳；最后 `pose` 在 (0, 0, 0°) 附近（各 0.5 英寸、2° 以内）。
+3. **不对**：调 `TRANSLATION_*`（走位）和 `HEADING_*`（转向），方法见 [7.4](#74-pid-调法)。这个程序 INIT 时就建好命令，改 PID 要重新 INIT。
 
 ---
 
-## 6. OpMode 一览
+## 4. 写自动
 
-| 名称 (驱动站显示) | 类型 | 干什么 | 关键操作 |
-|---|---|---|---|
-| `Mecanum TeleOp` | TeleOp | 机器人坐标系手动驾驶（最简） | 左摇杆平移，右摇杆 X 转向 |
-| `Field-Centric TeleOp` | TeleOp | 场地坐标系手动（IMU + 框架范例） | 同上；OPTIONS 重置朝向 |
-| `Auto Example` | Auto | 命令组走方形（自动模板） | 看 telemetry / Dashboard |
-| `Routine Auto（选路线）` | Auto | 跑路线编辑器画的 JSON 路线（第 8 节） | INIT 时 dpad ↑↓ 选路线 |
-| `My TeleOp` / `My Auto` | TeleOp / Auto | 复制用的模板 | — |
-| `Calib: Motor Direction` | TeleOp | 标驱动电机方向 | A/B/X/Y 分别转 FL/FR/RL/RR |
-| `Calib: Odometry` | TeleOp | 标死轮方向 + 几何 | 手推；A 重置 |
-| `Calib: IMU` | TeleOp | 标 IMU 朝向 | 转机器人；A 归零 |
-| `Tuning` | TeleOp | Pedro 官方标定套件（见第 11 节） | 照 Pedro 文档 |
+### 4.1 先选写法
 
----
+| 写法 | 适合 | 原点 (0, 0) |
+|---|---|---|
+| **路线编辑器** + `Routine Auto（选路线）`（推荐） | 走点、等待、调用机构动作，不用写代码 | 场地中心；开局时里程计被设成路线的“起点” |
+| **Java 命令组** | 要按传感器判断、分支 | 机器人开局位置（`odo.resetPosition()`） |
+| **Pedro Pathing** | 走平滑曲线、追求速度 | 由 `setStartingPose` 决定，+Y 朝左 |
 
-## 7. 命令框架（子系统 / 命令 / 调度器）
+**单位**：坐标英寸；Java 里 `moveToPosition` 等的超时是**毫秒**，`WaitCommand` 和路线文件里的时间是**秒**；朝向一般用度，但 `odo.setPosition`、`odo.getHeading()`、`DashboardField.draw(...)` 和 Pedro 用**弧度**。
 
-> 这节是全篇最抽象的一块。先用一个比喻讲通，再看代码就不难了。
+### 4.2 路线编辑器（推荐）
 
-### 7.1 用"餐厅后厨"理解
-把机器人想成一个餐厅后厨：
+流程：在网页场地图上点出路线 → 导出 JSON → 放进 `TeamCode/src/main/assets/routines/` → 驱动站选 `Routine Auto（选路线）` 跑。
 
-- **子系统 (Subsystem)** = 后厨的**工位**（炒锅、配菜台、打包台）。底盘、机械臂、intake 各算一个工位。**一个工位同一时间只能干一件事。**
-- **命令 (Command)** = **一道菜的做法**。它会用到某些工位（"宫保鸡丁"要用炒锅）。
-- **调度器 (CommandScheduler)** = **主管**。同时安排很多道菜，但保证一个工位不被两道菜抢；新订单要用正忙的炒锅，就把炒锅上那道旧菜**撤下来**。
-- **默认命令** = 工位**没活时的默认动作**（炒锅闲着就擦一擦）。底盘没别的命令时，默认就是读手柄开车。
+**打开**：双击仓库根目录的 `tools/route-editor/index.html`，没网也能用。默认显示 2026-27 BIOBUZZ 场地图（同目录的 `field-biobuzz-2026.webp`）。
 
-两条关键规则：
-- **用不同工位的菜能一起做** → 开车的同时抬臂。
-- **抢同一工位的会互相打断** → 两条命令都要底盘，后来的接管。
+**先约定方向**：编辑器里 ↑ 是 +X。全队约定一次 ↑ 指向真场地的哪面墙，以后不要改。图的方向和约定不一样，就在右边“场地图片”里旋转 / 翻转。也可以换自己的图（“选择图片…”或直接拖进页面）。
 
-```
-主管(调度器) 同时管:
-   命令A 走到得分点 ──用──▶ 底盘工位   ┐
-   命令B 抬臂到高位 ──用──▶ 机械臂工位 │  A、B 工位不同 → 一起做
-   命令C 又要走位   ──用──▶ 底盘工位   ┘  C 和 A 抢底盘 → A 被撤, C 接管
-```
+**画路线**：
 
-对应到代码：子系统 `implements Subsystem`（有个每循环调用的 `periodic()`）；命令 `implements Command`，用 `getRequirements()` 声明它要哪个工位；调度器 `CommandScheduler` 负责分配和打断。
+| 操作 | 方法 |
+|---|---|
+| 设起点 | 点步骤列表最上面的“起点”填 X、Y、朝向，或拖场地上红色的“起”。比赛时车就摆在这里 |
+| 加“走到” | 点场地空白处；新点插在选中的步骤后面 |
+| 加等待 / 动作 / 同时执行 | 右侧“步骤”下的按钮；组里的步骤用组下面的“组里加” |
+| 移动、转向 | 拖点；拖红色小圆点改朝向。按住 Shift 不吸附 |
+| 键盘 | 方向键移 1 英寸（Shift 6 英寸），Q/E 转 15°，Delete 删除，Ctrl/⌘+Z 撤销 |
 
-### 7.2 写自动（顺序 / 并行 / 超时）
+**四种步骤**：
+
+| 步骤 | 对应命令 | 说明 |
+|---|---|---|
+| 走到 | `MoveToPositionCommand` | 默认是**停车点**：沿直线走到并停稳。勾“途经，不停车”就是**途经点**：不减速，进入 `PASS_RADIUS`（虚线圈）就开向下一个点 |
+| 等待 | `WaitCommand` | 停几秒 |
+| 动作 | `RoutineActions` 里登记的命令 | 按名字调用机构动作（见 6） |
+| 同时执行 | 并行组 | “全部完成才继续”或“任一完成就停”（常配一个“等待”当超时） |
+
+**规则**（机器人在 INIT 时也会检查）：
+- 途经点后面必须**紧跟一个“走到”**，因为途经点结束时不停电机。
+- 途经点不能进“同时执行”组；一个组最多一个“走到”。
+- 比赛路线每个点都设超时，否则被挡住后面全卡住。
+
+**预测线**：蓝色实线是预测轨迹，下方显示预计总时间（自动阶段 30 秒）。它假设已经做完横移补偿，所以线是直的；速度是估计值，以真车为准。改了 PID、容差或 `PASS_RADIUS`，要在“预览参数”里同步。
+
+**放到机器人上跑**：
+1. 顶部填文件名，点“复制 JSON”（本地打开时也可以“下载 .json”）。
+2. 在 Android Studio 里新建 `TeamCode/src/main/assets/routines/<文件名>.json`，粘贴，部署。项目树 Android 视图里这个文件夹显示为 TeamCode › assets › routines，和 [`example_square.json`](../../../../../assets/routines/example_square.json) 在一起。
+3. 驱动站选 `Routine Auto（选路线）` → INIT → 用 gamepad1 的 **dpad ↑↓** 选路线。屏幕列出每一步，有错直接说第几步错在哪；Dashboard 画出整条路线。
+4. 按编辑器里“起”的位置和朝向摆车，按 ▶。车摆歪多少，整条路线就跟着歪多少。练习时没有完整场地也行，按起点朝向摆好、留够地方即可。
+
+> 选中的路线只记到 Robot Controller App 重启为止。每场按 ▶ 前在 INIT 屏幕核对路线名。
+
+**其它**：
+- **临时试跑不重新编译**：`adb push xxx.json /sdcard/FIRST/routines/`。同名时机器人存储里的优先（INIT 显示“来源：机器人存储”），试完一定删掉：`adb shell rm /sdcard/FIRST/routines/xxx.json`。
+- **固定一条路线**（比赛时不用选）：在 `opmode/` 里新建 `RedLeftAuto.java`：
+
+  ```java
+  package org.firstinspires.ftc.teamcode.opmode;
+
+  import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+
+  @Autonomous(name = "Red Left", group = "Auto")
+  public class RedLeftAuto extends RoutineAuto {
+      public RedLeftAuto() { super("red_left.json"); }
+  }
+  ```
+- **改已有路线**：编辑器只记得这台电脑上最后一条，真正的存档是 `assets/routines/` 里的文件。点“导入文件”或把 `.json` 拖进页面。
+
+<details>
+<summary>路线文件格式（手改 JSON 时看）</summary>
+
+| 字段 | 说明 |
+|---|---|
+| 顶层 | `"format": "ftc-routine"`、`"version": 1`、`name`、`start: {x, y, heading}`、`steps: [...]`；每一步都要写 `"type"`（区分大小写） |
+| `moveTo` | `x`、`y` 必填；`heading` 不写或 `null` = 不控制朝向；`timeout` 秒，0 = 不限时；`pass: true` = 途经点 |
+| `wait` | `seconds`，必填 |
+| `action` | `name`，须在 `RoutineActions` 登记 |
+| `parallel` | `mode`：`all`（默认）或 `race`；`steps: [...]` |
+
+完整说明在 [`routine/RoutineLoader.java`](routine/RoutineLoader.java) 顶部注释。下个赛季换默认场地图：把新图放进 `tools/route-editor/`，改 `index.html` 里 `DEFAULT_BG` 的 `src`。
+</details>
+
+### 4.3 用 Java 写命令组
+
+可以复制 [`opmode/MyAuto.java`](opmode/MyAuto.java) 开始写。核心写法（在 `runOpMode()` 里）：
 
 ```java
 DriveSubsystem drive = new DriveSubsystem(hardwareMap);
-drive.setSlewEnabled(false);            // 可省略：自动命令已走 raw drive
 Odometry odo = new Odometry(hardwareMap);
 RobotIMU imu = new RobotIMU(hardwareMap);
-odo.setIMU(imu);                        // 航向用 IMU(更准)，位置用死轮
+odo.setIMU(imu);                      // 朝向用 IMU，位置用死轮
 Move move = new Move(drive);
 CommandScheduler scheduler = new CommandScheduler();
-scheduler.register(odo);                // 里程计每圈自动更新（等待时也不断）
+scheduler.register(odo);              // 里程计每圈自动更新
 
 Command routine = new SequentialCommandGroup(
-    move.moveToPosition(odo, 24, 0, 0, 3000),   // 走到(24,0) 朝向0° 超时3秒
-    new WaitCommand(0.3),                         // 停0.3秒
-    move.moveToPosition(odo, 24, 24, 90, 3000),  // 走到(24,24) 转到90°
-    new InstantCommand(() -> claw.open())         // 一次性动作(开爪子)
+        move.moveToPosition(odo, 24, 0, 0, 3000),   // 停车点 (24, 0)，朝向 0°，超时 3000 毫秒
+        new WaitCommand(0.3),                       // 停 0.3 秒
+        move.moveThrough(odo, 24, 24, 0, 3000),     // 途经点：不停车
+        move.moveToPosition(odo, 0, 24, 90, 3000)   // 途经点后面必须紧跟走到
 );
 
 waitForStart();
 imu.reset();
-odo.resetPosition();
+odo.resetPosition();                  // 开局位置 = (0, 0, 0°)
 scheduler.schedule(routine);
 while (opModeIsActive() && scheduler.isScheduled(routine)) {
-    scheduler.run();                    // 每循环必须调一次
+    scheduler.run();                  // 每圈必须调一次
 }
 drive.stop();
 ```
 
-**命令组怎么选：**
+- `moveToPosition(odo, x, y, 朝向, 超时)`：朝向填 `MoveToPositionCommand.KEEP_HEADING` 表示不控制转向。`moveThrough(...)` 参数一样，是途经点。
+- 想和编辑器一样用场地坐标：把 `resetPosition()` 换成 `odo.setPosition(起点x, 起点y, Math.toRadians(起点朝向))`。
+- 一次性动作用 `new InstantCommand(() -> claw.open())`。
 
 | 命令组 | 行为 | 典型用途 |
 |---|---|---|
-| `SequentialCommandGroup` | 一条接一条 | 最常用：分步动作 |
-| `ParallelCommandGroup` | 同时做，**全部**完成才往下 | 一边走一边抬臂 |
-| `ParallelRaceGroup` | 同时做，**任一**完成就停其余 | 加超时保护 |
+| `SequentialCommandGroup` | 一条接一条 | 分步动作 |
+| `ParallelCommandGroup` | 同时做，**全部**完成才结束 | 边走边抬臂 |
+| `ParallelRaceGroup` | 同时做，**任一**完成就停其余 | 配 `WaitCommand` 做超时 |
+
+> 并行组里的命令不能用同一个子系统（比如两个走到），否则一 INIT 就报 `IllegalArgumentException`。
+
+<details>
+<summary>按距离 / 按时间走（不用里程计）</summary>
 
 ```java
-// "走到位，但最多给 2 秒" —— 超时保护
-new ParallelRaceGroup(
-    move.moveToPosition(odo, 48, 0, 0, 0),
-    new WaitCommand(2.0)
-);
+Encoder frEncoder = new Encoder(hardwareMap.get(DcMotor.class, Constants.FR_NAME),
+        Constants.ticksToInches(1));            // 按驱动电机换算
+move.moveDistance(frEncoder, -24, 0, 0, 3000);  // 沿 0°（前）走 -24 英寸 = 后退 24
+move.moveSpeedTime(0.5, 1.0, 90, 0);            // 功率 0.5 向右横移 1 秒
 ```
 
-> **里程计要 register**：`Odometry` 是一个子系统，`scheduler.register(odo)` 之后调度器每圈先更新位姿、再跑命令，所以等待时、TeleOp 里位置也一直是新的。忘了 register 也能跑——`MoveToPositionCommand` 发现这一圈没人更新过就自己更新一次（不会重复读编码器）——但等待期间位置就不会更新了。
+- `moveDistance(编码器, 距离, 方向, 转向功率, 超时毫秒)`：方向 0 前、90 右、180 后、270 左。车朝“方向”移动时编码器读数必须增大，否则越走越远。只写 `new Encoder(motor)` 会按死轮换算，距离会差几十倍。
+- 这两个命令不受 `MAX_MOTOR_POWER` 限制，也不保持朝向。`moveDistance` 用 `DRIVE_KP/KI/KD` 和 `DISTANCE_TOLERANCE`。
+</details>
 
-> **到位稳定判据**：`MoveToPosition` 不会一进容差就算完，而要在 `POSITION_TOLERANCE` / `HEADING_TOLERANCE` 内**连续保持 `POSITION_SETTLING_MS` 毫秒**才算到位 —— 防止在终点反复抖。嫌慢/嫌抖就调这三个值。
+### 4.4 走到点是怎么走的
 
-### 7.3 手动 + 默认命令（见 `FieldCentricTeleOp`）
+编辑器的“走到”和 Java 的 `moveToPosition` / `moveThrough` 都是 `MoveToPositionCommand`：
+
+- **走直线**：X、Y 两个 PID 的输出当成一个向量整体限速，方向始终对准目标。
+- **限速**：最忙的轮子功率（|前进| + |横移| × `STRAFE_MULTIPLIER` + |转向|）不超过 `MAX_MOTOR_POWER`，转向也算在内。
+- **停车点**：靠近后 PID 减速；X、Y 误差各自小于 `POSITION_TOLERANCE`、朝向误差小于 `HEADING_TOLERANCE`，并连续保持 `POSITION_SETTLING_MS`，才算到位，然后停电机。
+- **途经点**：一直以 `MAX_MOTOR_POWER` 开，进入 `PASS_RADIUS` 就结束，电机不停，交给下一条命令。
+- **超时**：只放弃这一步，从当前位置接着做下一步，整条自动不停。超时填 0 又到不了，后面全卡住。
+
+---
+
+## 5. 手动驾驶和按键
+
+### 5.1 边沿检测：`GamepadEx`
+
+循环每秒跑几十圈，按住 A 时每一圈 `gamepad1.a` 都是 `true`，所以 `if (gamepad1.a) reset();` 按一下会执行几十次。[`GamepadEx`](input/GamepadEx.java) 只在“刚按下 / 刚松开”的那一瞬触发；[`Toggle`](input/Toggle.java) 做“按一下切换一次”：
+
+```java
+GamepadEx g = new GamepadEx(gamepad1);
+Toggle slow = new Toggle();
+waitForStart();
+while (opModeIsActive()) {
+    g.readButtons();                                    // 每圈先拍快照，只调一次
+    if (g.wasJustPressed(GamepadEx.Button.A)) { /* 按一次只执行一次 */ }
+    if (g.isDown(GamepadEx.Button.RIGHT_BUMPER)) { /* 按住期间每圈执行 */ }
+    boolean isSlow = slow.update(g.wasJustPressed(GamepadEx.Button.LEFT_BUMPER));
+    double scale = isSlow ? 0.66 : 1.0;                // 慢速档（推满约 40% 功率）
+    drive.drive(-g.leftStickY() * scale, g.leftStickX() * scale, -g.rightStickX() * scale);
+}
+```
+
+- 摇杆往上推 Y 是负数，所以前进写 `-g.leftStickY()`；转向也要取反。
+- `drive.drive(...)` 会先做死区和平方曲线，所以摇杆乘 0.66 才是约 40% 功率，乘 0.4 只有约 12%。
+- `OPTIONS` 和 `START` 是同一个实体键，只绑其中一个。
+
+### 5.2 交给调度器：按键绑定和默认命令
+
+这是 `Field-Centric TeleOp` 的写法：
 
 ```java
 DriveSubsystem drive = new DriveSubsystem(hardwareMap);
@@ -363,153 +375,258 @@ RobotIMU imu = new RobotIMU(hardwareMap);
 GamepadEx driver = new GamepadEx(gamepad1);
 CommandScheduler scheduler = new CommandScheduler();
 
-// 底盘空闲时自动跑手柄驱动
+// 默认命令：底盘空闲时读手柄开车（传 imu = 场地相对，传 null = 车头为前）
 scheduler.setDefaultCommand(drive, new DefaultDriveCommand(drive, gamepad1, imu));
-// 按一下 OPTIONS 重置朝向(边沿绑定，按一次=一次)
 scheduler.whenPressed(driver, GamepadEx.Button.OPTIONS, new InstantCommand(imu::reset));
 
 waitForStart();
+imu.reset();                          // 开局车头方向 = 场地前方
 while (opModeIsActive()) {
-    scheduler.run();                    // 同时帮你 poll 手柄绑定
+    scheduler.run();                  // 同时检查按键绑定
 }
+scheduler.cancelAll();
+drive.stop();
 ```
 
-### 7.4 ★ 赛季揭晓后怎么加一个机构 ★
-2026-27 game 一公布，按这个套路把新机构插进来（**框架本身不用动**）：
-1. 复制 [`subsystem/ExampleSubsystem.java`](subsystem/ExampleSubsystem.java) → 比如 `ArmSubsystem`；构造里 `hardwareMap.get(...)` 你的电机/舵机 + 传感器，在 `periodic()` 里 `motor.setPower(...)`。
-2. 把机构参数（KP、各预设位）加到 `Constants`。
-3. 写命令（`implements Command`），`getRequirements()` 返回 `Collections.singleton(arm)`，`execute()` 里调机构方法。
-4. OpMode 里 `scheduler.register(arm)`（或给它 `setDefaultCommand`），按键 `scheduler.whenPressed(...)` 触发。它就和底盘并发跑了。
+- `whenPressed`：按下时启动一次；`whileHeld`：按住期间运行，松开取消。
+- **用了按键绑定就不要自己调 `readButtons()`**，调度器替你调了，再调一次会吃掉按键。
+- **场地相对驾驶开局一定要 `imu.reset()`**，否则“前方”是上次留下的朝向。
 
 ---
 
-## 8. 路线编辑器：不写代码画自动
+## 6. 新赛季加机构
 
-一句话：**在网页的场地图上点出路线 → 导出 JSON → 放进项目 → 驱动站选 `Routine Auto（选路线）` 跑。** 不用手写嵌套的命令组。
+套路固定，**框架不用改**。下面以“手臂”为例，`ArmSubsystem`、`ArmToCommand`、`ARM_*`、`"armMotor"`、`"armPot"` 都是示意名字，要自己写。import 提示：红字按 Alt+Enter（Mac：Option+Enter）；`Constants` 选 `org.firstinspires.ftc.teamcode.utils.Constants`。
 
-```
-tools/route-editor/index.html          画路线（浏览器打开，离线可用）
-        │  复制 / 下载 xxx.json
-        ▼
-TeamCode/src/main/assets/routines/     放这里，随部署装上机器人
-        │
-        ▼
-Routine Auto（选路线）                   INIT 时 dpad ↑↓ 选，▶ 开跑
-   └─ RoutineLoader：JSON → SequentialCommandGroup → 调度器
-```
+**1. 写子系统**：复制 [`subsystem/ExampleSubsystem.java`](subsystem/ExampleSubsystem.java) 为 `subsystem/ArmSubsystem.java`，接上真硬件：
 
-### 8.1 画路线
-- **打开**：双击仓库根目录的 `tools/route-editor/index.html`，比赛现场没网也能用。
-- **操作**：点空地 = 加一个“走到”点；拖点 = 移动；拖红色小圆点 = 改朝向；按住 Shift = 不吸附；方向键微调，Q/E 转 15°；Ctrl/⌘+Z 撤销。
-- **四种步骤**，每种都对应现有的命令：
-
-| 步骤 | 对应的命令 | 说明 |
-|---|---|---|
-| 走到 | `MoveToPositionCommand` | 走到 (x, y)；朝向可以选“保持不变”；超时 0 = 不限时 |
-| 等待 | `WaitCommand` | 停几秒 |
-| 动作 | `RoutineActions` 里登记的命令 | 机构动作，按名字调用（8.3） |
-| 同时执行 | `ParallelCommandGroup` / `ParallelRaceGroup` | “全部完成才继续”或“任一完成就停”；组里最多一个“走到” |
-
-- **坐标**：原点在场地中心，↑ +X、→ +Y，角度逆时针为正，单位英寸——和里程计完全一样。“起点”就是开局时里程计被设成的位姿。
-- **蓝色实线是预测轨迹**：编辑器用 `Constants` 的 PID 默认值模拟了 `MoveToPositionCommand`，所以能看到机器人真实会走的“先斜着走、再直走”的折线，还有每步大概用时、会不会超时、总时间有没有超过 30 秒。速度是估计值，以真车为准；改了 PID 就去编辑器的“预览参数”里同步。
-
-### 8.2 放到机器人上
-1. 点“复制 JSON”（本地打开的编辑器还可以直接“下载 .json”）。
-2. 在 Android Studio 里新建 `TeamCode/src/main/assets/routines/<文件名>.json`，粘贴，部署。仓库里已经有一个 `example_square.json` 可以对照。
-3. 驱动站选 **Routine Auto（选路线）** → INIT → dpad ↑↓ 选路线。屏幕上会列出每一步；**文件有错会在 INIT 时直接说第几步错在哪**，不会等到比赛中途才发现。Dashboard 上也会画出整条路线。上次选的路线会被记住。
-4. 把机器人摆到起点、车头朝向对准，按 ▶。
-
-- **临时试跑不想重新编译**：`adb push xxx.json /sdcard/FIRST/routines/`。同名时机器人存储里的优先（INIT 会显示“来源：机器人存储”），试完记得删掉，否则它会一直盖住 APK 里的版本。
-- **让某条路线单独占一个 OpMode 名字**（比赛时不用选），写三行的子类：
 ```java
-@Autonomous(name = "Red Left", group = "Auto")
-public class RedLeftAuto extends RoutineAuto {
-    public RedLeftAuto() { super("red_left.json"); }
+public class ArmSubsystem implements Subsystem {
+    private final DcMotor motor;
+    private final Potentiometer sensor;
+    private final PID pid = new PID(Constants.ARM_KP, Constants.ARM_KI, Constants.ARM_KD);
+    private double target;
+    private boolean active;
+    private long lastTime = System.currentTimeMillis();
+
+    public ArmSubsystem(HardwareMap hardwareMap) {
+        motor = hardwareMap.get(DcMotor.class, "armMotor");
+        sensor = new Potentiometer(hardwareMap.get(AnalogInput.class, "armPot"));
+    }
+
+    public void setTarget(double inches) { target = inches; active = true; }
+
+    public boolean atTarget() { return Math.abs(target - sensor.getDistance()) < 0.5; }
+
+    @Override
+    public void periodic() {          // 调度器每圈调用，PID 在这里保持位置
+        long now = System.currentTimeMillis();
+        double dt = (now - lastTime) / 1000.0;
+        lastTime = now;
+        if (active) {
+            motor.setPower(pid.update(target, sensor.getDistance(), dt));
+        }
+    }
 }
 ```
 
-### 8.3 机构动作
-有了机构以后，在 [`routine/RoutineActions.java`](routine/RoutineActions.java) 里按名字登记：
+模板里的坑：
+- `new Potentiometer()`（无参数）是模拟模式，永远读 0。真电位器在配置里配成 **Analog Input**，像上面那样传进去。
+- `new PID()`（无参数）用的是底盘的 `DRIVE_*`，要换成自己的常数。
+- 电机带编码器的机构用 `new Encoder(电机, 每tick多少英寸)`，读数用 `getInches()`。**不要**只写 `new Encoder(motor)`，那是按死轮换算的。
+- **先确认方向再开 PID**：正功率必须让读数变大，否则 PID 会满功率把手臂顶到限位。第一次试时先 `pid.setOutputLimits(-0.3, 0.3);` 限小功率。
+
+**2. 在 `Constants` 加参数**：
+
+```java
+public static double ARM_KP = 0.05;
+public static double ARM_KI = 0.0;
+public static double ARM_KD = 0.0;
+public static double ARM_HIGH = 20.0;   // 英寸
+```
+
+`ARM_KP` 等只在 INIT 建子系统时读一次；想在 Dashboard 上边跑边调，就在 `periodic()` 开头加 `pid.setCoefficients(Constants.ARM_KP, Constants.ARM_KI, Constants.ARM_KD);`。
+
+**3. 写命令** `command/ArmToCommand.java`：
+
+```java
+public class ArmToCommand implements Command {
+    private final ArmSubsystem arm;
+    private final double target;
+
+    public ArmToCommand(ArmSubsystem arm, double target) {
+        this.arm = arm;
+        this.target = target;
+    }
+
+    @Override public void initialize() { arm.setTarget(target); }
+    @Override public void execute() { }
+    @Override public boolean isFinished() { return arm.atTarget(); }
+    @Override public void end(boolean interrupted) { }   // 到位后 periodic() 继续保持
+    @Override public Set<Subsystem> getRequirements() { return Collections.singleton(arm); }
+}
+```
+
+> **动作可能永远到不了位**：只有 KP 时，手臂顶着重力会停在差一点的地方，`atTarget()` 一直是 false，路线就卡住（路线里的动作没有超时）。解决：把动作和一个“等待”放进“同时执行 · 任一完成就停”组当超时，或者加 `ARM_KI`（KI 至少等于保持手臂需要的功率）。
+
+**4. TeleOp 里绑按键**（放在 `waitForStart()` 前面）：
+
 ```java
 ArmSubsystem arm = new ArmSubsystem(hardwareMap);
-context.addSubsystem(arm);                                    // 让它每圈 periodic()
-context.addAction("armHigh", () -> new ArmToCommand(arm, Constants.ARM_HIGH));
+scheduler.register(arm);              // 不 register，periodic() 不会被调用，PID 不跑
+scheduler.whenPressed(driver, GamepadEx.Button.Y, new ArmToCommand(arm, Constants.ARM_HIGH));
 ```
-再把同样的名字填进编辑器的“动作名单”，编辑“动作”步骤时就能从下拉里选。名字**区分大小写**。
 
-> 文件格式（v1）的完整说明在 [`routine/RoutineLoader.java`](routine/RoutineLoader.java) 顶部注释里。
+**5. 在 [`routine/RoutineActions.java`](routine/RoutineActions.java) 里按名字登记**，路线里的“动作”才能用：
+
+```java
+public static void register(RoutineContext context, HardwareMap hardwareMap) {
+    ArmSubsystem arm = new ArmSubsystem(hardwareMap);
+    context.addSubsystem(arm);   // Routine Auto 有自己的调度器，靠这句 register
+    context.addAction("armHigh", () -> new ArmToCommand(arm, Constants.ARM_HIGH));
+}
+```
+
+第二个参数一定写成 `() -> new ...`：同一动作在一条路线里可能出现好几次，每次要一条新命令。名字区分大小写。
+
+**6. 在路线编辑器右侧“动作名单”里加同样的名字**（一行一个），编辑“动作”步骤时就能从下拉里选。
 
 ---
 
-## 9. 手柄：边沿检测 & 按键绑定
+## 7. 调参参考：Constants 一览
 
-**问题**：循环一秒跑 ~50 次，`gamepad1.a` 在你按住时**每一圈都是 true**。所以 `if (gamepad1.a) reset();` 按一下会执行几十次。
+所有字段在 [`utils/Constants.java`](utils/Constants.java)，都能在 Dashboard 上改。最后一列说明在 Dashboard 改了之后什么时候生效：**立刻** = 每圈都读；**重新 INIT** = 要停止再 INIT；**建命令时** = `Routine Auto（选路线）` 按 ▶ 才建命令，INIT 期间改就有效，`Auto Example`、`My Auto` 要重新 INIT。
 
-**解决**：用 [`GamepadEx`](input/GamepadEx.java) 检测"刚按下/刚松开"的那一瞬间（边沿）。
+### 7.1 设备、方向和死轮
 
-```java
-GamepadEx g = new GamepadEx(gamepad1);
-// 每循环:
-g.readButtons();                                 // 先快照一次
-if (g.wasJustPressed(GamepadEx.Button.A)) { ... } // 刚按下(按一次=一次)
-if (g.isDown(GamepadEx.Button.RIGHT_BUMPER)) { ... } // 当前是否按着
-if (g.wasJustReleased(GamepadEx.Button.B)) { ... }   // 刚松开
-```
+| 名字 | 默认值 | 作用 | 生效 |
+|---|---|---|---|
+| `FL_NAME` `FR_NAME` `RL_NAME` `RR_NAME` | `"FL"` `"FR"` `"RL"` `"RR"` | 驱动电机配置名 | 重新 INIT |
+| `ODO_LEFT_NAME` `ODO_RIGHT_NAME` `ODO_BACK_NAME` | `"odoLeft"` `"odoRight"` `"odoBack"` | 死轮配置名 | 重新 INIT |
+| `IMU_NAME` | `"imu"` | IMU 配置名 | 重新 INIT |
+| `FL/FR/RL/RR_REVERSED` | `true` `false` `true` `false` | 标定 ①：正功率向前 | 立刻 |
+| `ODO_LEFT/RIGHT/BACK_REVERSED` | `false` `true` `false` | 标定 ② | 重新 INIT |
+| `ODO_TICKS_PER_REVOLUTION` | `8192.0` | 死轮编码器每转 tick 数 | 重新 INIT |
+| `ODO_WHEEL_DIAMETER` | `1.37795` 英寸 | 死轮直径（35 mm），按实测修 | 重新 INIT |
+| `TRACK_WIDTH` | `14.2` 英寸 | 左右死轮间距；只在不用 IMU 时影响朝向（`Calib: Odometry`、Pedro） | 立刻 |
+| `LATERAL_OFFSET` | `-6.5` 英寸 | 后死轮到旋转中心的前后距离，前正后负 | 立刻 |
+| `IMU_LOGO_DIRECTION` `IMU_USB_DIRECTION` | `"UP"` `"FORWARD"` | 标定 ③：Hub 安装方向 | 重新 INIT |
+| `STRAFE_MULTIPLIER` | `1.0` | 标定 ④：横移补偿，只认 0.5~2.0；手动和自动都用，Pedro 不用 | 立刻 |
 
-**开关锁存** [`Toggle`](input/Toggle.java)（按一下切一次模式，如慢速档）：
-```java
-Toggle slow = new Toggle();
-boolean isSlow = slow.update(g.wasJustPressed(GamepadEx.Button.LEFT_BUMPER));
-double scale = isSlow ? 0.4 : 1.0;
-```
+### 7.2 自动走位
 
-**接进调度器（推荐）**：让调度器自动 poll 手柄，按键直接触发命令——这时**不要**自己再调 `readButtons()`：
-```java
-scheduler.whenPressed(g, GamepadEx.Button.A, someCommand);   // 按下触发一次
-scheduler.whileHeld(g, GamepadEx.Button.B, someCommand);     // 按住期间运行，松开取消
-```
+| 名字 | 默认值 | 作用 | 生效 |
+|---|---|---|---|
+| `TRANSLATION_KP/KI/KD` | `0.8` `0` `0.1` | X、Y 走位 PID（误差单位：英寸） | 建命令时 |
+| `HEADING_KP/KI/KD` | `0.8` `0` `0.1` | 转向 PID（误差单位：度） | 建命令时 |
+| `POSITION_TOLERANCE` | `0.5` 英寸 | 停车点 X、Y 各自的容差 | 立刻 |
+| `HEADING_TOLERANCE` | `2.0` 度 | 停车点朝向容差 | 立刻 |
+| `POSITION_SETTLING_MS` | `150` 毫秒 | 在容差内连续保持多久算到位 | 立刻 |
+| `PASS_RADIUS` | `6.0` 英寸 | 途经点半径：太小在点附近绕圈，太大切角；必须大于 0 | 建命令时 |
+| `MAX_MOTOR_POWER` | `1.0` | 自动走位的最高功率（转向也算），想让自动慢点就调小。合法范围 (0, 1]，超出在走位里按 1.0 算，Pedro 直接报错 | 立刻 |
 
-> 按键枚举：`A B X Y / DPAD_UP DOWN LEFT RIGHT / LEFT_BUMPER RIGHT_BUMPER / OPTIONS START BACK`。摇杆/扳机用 `g.leftStickX()` 等，或 `g.raw()` 拿原始 `Gamepad`。
+### 7.3 手感和其它
+
+| 名字 | 默认值 | 作用 | 生效 |
+|---|---|---|---|
+| `DEADZONE` | `0.08` | 摇杆死区（只影响手动） | 重新 INIT |
+| `CURVE_POWER` | `2.0` | 输入曲线，> 1 低速更细（只影响手动） | 重新 INIT |
+| `MAX_ACCELERATION` | `5.0` 功率/秒 | 加速度限制，约 0.2 秒到满功率（只影响手动） | 立刻 |
+| `DRIVE_SLEW_ENABLED` | `true` | 加速度限制开关（只影响手动） | 重新 INIT |
+| `DRIVE_KP/KI/KD` | `0.8` `0` `0.1` | `moveDistance` 的 PID，也是 `new PID()` 的默认值 | 建命令时 |
+| `DISTANCE_TOLERANCE` | `0.1` 英寸 | `moveDistance` 到位容差 | 立刻 |
+| `PID_MIN/MAX_OUTPUT` | `-1.0` `1.0` | PID 输出限幅 | 建 PID 时 |
+| `PID_MIN/MAX_INTEGRAL` | `-1.0` `1.0` | 积分上下限，防积分饱和 | 建 PID 时 |
+| `ROBOT_RADIUS` | `7.1` 英寸 | Dashboard 上机器人圆的半径 | 立刻 |
+| `POTENTIOMETER_MAX_DISTANCE` `_DEFAULT_OFFSET` | `24.0` `0.0` 英寸 | 电位器满行程 / 零点 | 建电位器时 |
+| `TICKS_PER_REVOLUTION` `WHEEL_DIAMETER` | `537.7` `3.77953` 英寸 | 驱动电机编码器规格；只有自己按 4.3 建 `Encoder` 时才用到 | — |
+
+`MIN_MOTOR_POWER`、`UPDATE_INTERVAL_MS`、`ROBOT_LENGTH`、`ROBOT_WIDTH`、`CAMERA_*` 是预留的，目前没有代码读取。
+
+### 7.4 PID 调法
+
+PID 按误差（目标 − 当前）算功率：P 按误差大小推，I 补长期差的一点点，D 抑制来回晃。
+
+1. 先 `KI = KD = 0`，`KP` 从小值开始：走位从 0.05 起，转向从 0.01 起，每次乘 1.5～2，直到在目标附近**刚开始来回晃**。默认的 0.8 很可能偏大（差 1.25 英寸 / 1.25° 就满功率），别从 0.8 往上加。
+2. 加 `KD` 压住来回晃，从小值加起。
+3. 总是差一点进不了容差，再加一点 `KI`。积分被限制在 ±1.0，所以 I 项最多补 KI × 1.0 的功率。
+4. 平移和转向**分开调**。方便的做法：用路线编辑器做两条短路线（只往前走 24 英寸 / 只原地转 90°），用 `Routine Auto（选路线）` 跑，INIT 期间在 Dashboard 改 PID、按 ▶ 就生效；在 Dashboard 的 Graph 里看 `x (in)` 或 `heading (deg)` 曲线判断过冲和来回晃。
+5. 调好抄回 `Constants.java`。
 
 ---
 
-## 10. FTC Dashboard：看位姿 & 实时调参
+## 8. 调试工具：FTC Dashboard 和 telemetry
 
-FTC Dashboard 是电脑浏览器里的调试面板。机器人开热点后，开 **`http://192.168.43.1:8080/dash`**。
+### 8.1 FTC Dashboard
 
-**实时改参数**：`Constants` 标了 `@Config`，左边 Configuration 面板里就是它的字段。控制循环每次读取的参数（例如容差、最大功率、slew rate）会即时生效；构造对象时快照的 PID、编码器换算、设备名和 IMU 安装方向需要重新 INIT 对应 OpMode。
+电脑连机器人 Wi-Fi，浏览器打开 **`http://192.168.43.1:8080/dash`**。
 
-**实时看位姿**：用 [`DashboardField`](utils/DashboardField.java) 把机器人画在场地图上（圆 = 机器人，线 = 朝向）。调里程计、看自动路径全靠它：
+- **实时改参数**：右边的 Configuration 里展开 `Constants`。改完按回车（勾选框点 Save）才会发给机器人；值只在内存里，调好抄回 `Constants.java`。
+- **看位姿**：圆 = 机器人，线 = 车头，绿圈 = 目标点，灰线 = 路线。方向和路线编辑器一致（↑ +X、→ +Y），车往右移画面也往右。
+- **底图不是今年的场地**：Dashboard 自带的是上赛季的图，只看网格和坐标（每格 24 英寸，(0, 0) 在中心）。
+- Graph 里能看 `x (in)`、`y (in)`、`heading (deg)` 曲线。
+- 已接好的：`Calib: Odometry`、`Auto Example`、`Routine Auto（选路线）`。
+
+自己的 OpMode 用 [`DashboardField`](utils/DashboardField.java)：
+
 ```java
 DashboardField field = new DashboardField();
-// 每循环:
-odometry.updatePosition();
-field.draw(odometry);                       // 画当前位姿
-// 或带目标点: field.draw(x, y, heading, targetX, targetY);
+// 每圈（里程计已 register 给调度器时，不用再手动 updatePosition()）：
+scheduler.run();
+field.draw(odometry);
+// 带目标点 / 整条路线，朝向用弧度（odometry.getHeading()）：
+field.draw(x, y, headingRad, targetX, targetY);
+field.drawRoute(x, y, headingRad, waypoints);   // waypoints: List<double[]>，第一项是起点
 ```
-`OdometryTest`、`AutoExample` 和 `Routine Auto` 已经接好了（`Routine Auto` 还会画出整条路线）。
+
+### 8.2 telemetry
+
+telemetry 是驱动站屏幕上的文字，不用电脑也能看。`telemetry.addData("名字", 值)` 加一行，每圈最后调 `telemetry.update()` 才会显示。
 
 ---
 
-## 11. Pedro Pathing：路径跟随
+## 9. Pedro Pathing（进阶，可选）
 
-[Pedro Pathing](https://pedropathing.com) 是成熟的开源路径跟随库——可以让机器人**沿平滑曲线**自动跑，比我们自己的点到点 `MoveToPosition` 更快更准、还能纠偏。**它和我们现有代码不冲突**：Pedro 管自动里的复杂路径，TeleOp / 命令框架 / 简单点到点照常用我们这套。
+[Pedro Pathing](https://pedropathing.com) 是开源路径跟随库，能沿平滑曲线跑，比我们的点到点更快。不用可以跳过这节。
 
-> ⚠️ **验证说明**：Pedro API 已纳入 Gradle 编译验证，但路径常数仍只能在真车上标定。
+### 9.1 已经配好了什么
 
-### 已经帮你做好的
-- [`TeamCode/build.gradle`](build.gradle)：加了 Pedro maven 源 + 依赖 `com.pedropathing:ftc:2.1.2`、`com.pedropathing:telemetry:1.0.0`、`com.bylazar:fullpanels:1.0.12`。
-- [`build.common.gradle`](build.common.gradle)：`compileSdkVersion` 30 → 34（Pedro 2.x 要求）。
-- [`pedroPathing/Constants.java`](pedroPathing/Constants.java) 已把四个驱动电机和三轮里程计接进 `FollowerBuilder`；[`pedroPathing/Tuning.java`](pedroPathing/Tuning.java) 是与 2.1.2 对齐的官方标定套件。
+- `TeamCode/build.gradle`：依赖 `com.pedropathing:ftc:2.1.2`、`com.pedropathing:telemetry:1.0.0`、`com.bylazar:fullpanels:1.0.12`。
+- `build.common.gradle`：`compileSdkVersion` 是 34，因为 Panels（`fullpanels`）依赖的 androidx 库要求 ≥ 34。
+- [`pedroPathing/Constants.java`](pedroPathing/Constants.java)：`createFollower(hardwareMap)` 从 `utils/Constants` 读电机名、方向、死轮几何，建出 `Follower`。
+- [`pedroPathing/Tuning.java`](pedroPathing/Tuning.java)：驱动站上的 `Tuning`，Pedro 官方标定套件。
+- **Panels** 是 Pedro 配套的网页面板：`http://192.168.43.1:8001`。跑 Tuning 时机器人和路径画在这里。
 
-> Pedro 与本项目横移坐标符号不同，适配层已经转换 back pod 方向；不要绕过 `createFollower()` 重复配置。
-> 路径/位姿在两套代码间传递时使用 `PoseCoordinates`：本项目 `+Y=右`，Pedro `+Y=左`，因此 Y 会取反。
+### 9.2 两条规矩
 
-### 你要在 Android Studio + 机器上做的
-1. **Gradle sync**（蓝条点 "Sync Now"）并使用 Java 17；确认 `compileSdk 34` 生效。
-2. **上车标定**（必须有机器人）：部署后跑 **"Tuning"** OpMode，照官方 [tuning 文档](https://pedropathing.com/docs/pathing/tuning) 标：定位器 → 前进/横移/转向刻度 → 跟随器 PID。`TRACK_WIDTH`、`LATERAL_OFFSET`、端口名和方向会从共享 `Constants` 载入，但仍必须实测确认。
+- **一个 OpMode 里只用一套底盘控制**：Pedro 的 `Follower`，或我们的 `DriveSubsystem` + `Odometry`，不要混用。
+- **Y 取反**：Pedro 的 +Y 朝左。从编辑器或我们代码抄来的点用 `PoseCoordinates.toPedro(x, y, 朝向弧度)` 转换；反过来用 `PoseCoordinates.fromPedro(pose)`。
 
-### 示例自动（配置标好后，存成 `pedroPathing/PedroAutoExample.java`）
+### 9.3 上车标定：数字写到哪里
+
+跑 **`Tuning`**，按驱动站菜单顺序做：Localization → Automatic → Manual → Tests。注意 pedropathing.com 现在是 Pedro 3 的文档，和我们用的 2.1.2 对不上，只作参考。
+
+> **定位参数不要写进 `pedroPathing/Constants.java`**：每次 `createFollower()`（包括每次打开 `Tuning`）都会用 `utils/Constants` 把它们覆盖掉。
+
+| 标定结果 | 写到哪里 |
+|---|---|
+| 死轮刻度、方向、`TRACK_WIDTH`、`LATERAL_OFFSET` | `utils/Constants`（我们自己的里程计也用同一套） |
+| xVelocity、yVelocity | `pedroPathing/Constants.java` 的 `driveConstants` |
+| 零功率加速度、质量、各 PIDF | `pedroPathing/Constants.java` 的 `followerConstants` |
+| 路径约束 | `pedroPathing/Constants.java` 的 `pathConstraints` |
+
+<details>
+<summary>Localization 几个 Tuner 的具体换算</summary>
+
+- **Forward / Lateral Tuner**：屏幕上的 Multiplier 不能直接用（本仓库的 Tuning 起点是 (72, 72)，没减掉）。看 Distance Moved：向前推 48 英寸，实际距离 = Distance Moved − 72；向右推 48 英寸，实际距离 = 72 − Distance Moved。新 `ODO_WHEEL_DIAMETER` = 旧值 × 48 ÷ 实际距离。
+- **Turn Tuner**：原地逆时针转整一圈，看 `Total Angle`（弧度，应为 6.283）。新 `TRACK_WIDTH` = 旧值 × Total Angle ÷ 6.283，改完重新 INIT。
+- **Offsets Tuner**：先把 `LATERAL_OFFSET` 改成 0 并重新 INIT，原地转 180°，屏幕上的 strafeX 就是新的 `LATERAL_OFFSET`。
+- 跑测速的 Tuner 前确认 `MAX_MOTOR_POWER` = 1.0，否则测出的速度偏小。
+</details>
+
+<details>
+<summary>示例自动（标好以后，存成 <code>pedroPathing/PedroAutoExample.java</code>）</summary>
+
 ```java
 package org.firstinspires.ftc.teamcode.pedroPathing;
 
@@ -522,13 +639,11 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 
 @Autonomous(name = "Pedro Auto Example", group = "Auto")
 public class PedroAutoExample extends LinearOpMode {
-    private Follower follower;
-    private final Pose startPose = new Pose(0, 0, Math.toRadians(0));
-    private final Pose endPose = new Pose(24, 24, Math.toRadians(90));
-
     @Override
     public void runOpMode() {
-        follower = Constants.createFollower(hardwareMap);
+        Follower follower = Constants.createFollower(hardwareMap);   // pedroPathing.Constants
+        Pose startPose = PoseCoordinates.toPedro(0, 0, Math.toRadians(0));
+        Pose endPose = PoseCoordinates.toPedro(24, 24, Math.toRadians(90)); // 前 24、右 24
         follower.setStartingPose(startPose);
 
         PathChain path = follower.pathBuilder()
@@ -538,68 +653,162 @@ public class PedroAutoExample extends LinearOpMode {
 
         waitForStart();
         follower.followPath(path, true);
-
         while (opModeIsActive() && follower.isBusy()) {
             follower.update();
-            telemetry.addData("x", follower.getPose().getX());
-            telemetry.addData("y", follower.getPose().getY());
-            telemetry.addData("heading", Math.toDegrees(follower.getPose().getHeading()));
+            double[] p = PoseCoordinates.fromPedro(follower.getPose());   // 转回 +Y 右
+            telemetry.addData("pose", "x %.1f  y %.1f  h %.1f", p[0], p[1], Math.toDegrees(p[2]));
             telemetry.update();
         }
     }
 }
 ```
+</details>
 
 ---
 
-## 12. 跑测试
+## 10. 开发环境、版本与测试
 
-`TeamCode/src/test/java` 是**不需要硬件**的 JUnit 测试，覆盖输入处理、里程计、坐标旋转、自动 raw drive、命令调度重入和并行 requirement 冲突、路线 JSON 读取（含仓库里的示例文件）、里程计子系统每圈只更新一次；原有 `LogicTests` / `SimulationTests` 也已接进这套测试。
+### 10.1 版本和环境
 
-使用 Java 17 运行：
+| 项 | 版本 / 要求 | 注意 |
+|---|---|---|
+| FTC SDK | 11.2.1 | 驱动站 App 也要用 11.2.x |
+| 构建 | Android Gradle Plugin 8.13.2、Gradle 9.1.0、compileSdk 34 | 要 JDK 17 或更新；Android Studio 2025.1.3 或更新 |
+| Java 语法 | **Java 8** | 能用 lambda、`imu::reset`；**不能**用 `var`、`record`、`switch ->` |
+| 运行环境 | Control Hub 是 **Android 7（API 25）** | 别用 API 26+ 的方法（如 `String.join`、`java.nio.file.Files`），编译能过、上车会崩 |
+| 驱动站 | 平时可以用安卓手机装 Driver Station App 练习 | 比赛用规则允许的设备（以当季规则为准） |
+
+### 10.2 跑测试
+
+`TeamCode/src/test/java` 里是**不需要机器人**的 JUnit 测试。改完代码、提交之前，在仓库根目录跑一遍（Windows 用 `gradlew.bat`）：
 
 ```bash
 ./gradlew :TeamCode:testDebugUnitTest :TeamCode:assembleDebug
 ```
 
-GitHub Actions 也会对每次 push / pull request 自动执行相同检查。
+也可以在 Android Studio 里右键 `TeamCode/src/test/java` → Run Tests。失败报告在 `TeamCode/build/reports/tests/testDebugUnitTest/index.html`。每次 push 和 pull request，GitHub Actions 的 “TeamCode CI” 会自动跑同一条命令。
 
 ---
 
-## 13. 常见问题 / 排错
+## 11. 常见问题
 
-| 症状 | 大概率原因 / 怎么修 |
+**开车和硬件**
+
+| 症状 | 原因 → 怎么改 |
 |---|---|
-| 推前进有的轮子往后转 / 原地打转 | 轮子方向反了 → `Calib: Motor Direction` 改 `*_REVERSED` |
-| 车直行总往一边偏 | 某轮方向反，或某轮没接上；先过第 1 步标定 |
-| 里程计 x/y 或 heading 方向反 | `ODO_*_REVERSED`（第 2 步：前进 left/right 增大、右移 back 增大） |
-| 里程计走直线距离不准 | `ODO_TICKS_PER_REVOLUTION` / `ODO_WHEEL_DIAMETER` 不对 |
-| 原地转圈 heading 不准 | `TRACK_WIDTH` 没量准；纯平移漂移则调 `LATERAL_OFFSET` |
-| 场地相对方向不对 / 转着转着歪 | `IMU_LOGO/USB_DIRECTION` 错，或开局忘了 `imu.reset()` |
-| 自动冲过头 / 到不了点 | 分别检查 `TRANSLATION_*` / `HEADING_*`：`KP` 太大→震荡，太小→响应慢 |
-| 自动在终点反复抖 | 调 `POSITION_SETTLING_MS` / `POSITION_TOLERANCE` / `HEADING_TOLERANCE` |
-| `Routine Auto` 里看不到我的路线 | 文件不在 `TeamCode/src/main/assets/routines/`、扩展名不是 `.json`，或者放进去后没重新部署 |
-| INIT 显示“程序里没有叫 X 的动作” | 去 `RoutineActions.java` 登记这个名字（区分大小写），或改编辑器里的动作名 |
-| 改了路线，机器人跑的还是旧的 | `/sdcard/FIRST/routines/` 里有同名文件盖住了 APK 里的；INIT 会显示来源，删掉它 |
-| 按键一下触发好多次 | 用 `GamepadEx.wasJustPressed`（第 9 节），别直接读 `gamepad1.a` |
-| Gradle sync 后仍报 `com.pedropathing` 找不到 | 检查 maven 源、依赖版本、`compileSdk 34`，再 sync；联网 |
-| 编译报 `javax.swing` 之类 | 不该有了（Swing 模拟器已删）；清理重建 |
+| 摇杆没反应 | 手柄没绑定 → Start + A（PS4：Options + ×） |
+| INIT 报 `Unable to find a hardware device…` | 配置的名字 / 类型和 `*_NAME` 不符，或没配 `imu` → 2.2 |
+| INIT 报 `IllegalArgumentException`（`No enum constant…`） | `IMU_LOGO_DIRECTION` / `IMU_USB_DIRECTION` 拼错或同轴 → 第 3 步 |
+| 推前进有轮子往后转 / 原地打转 | 轮子方向反 → 第 1 步 |
+| 横移比前进慢 / 斜着走成弧线 | 没做横移补偿 → 第 4 步 |
+| 场地相对方向不对 | IMU 方向错；按 ▶ 时车头没对准前方（摆正后按 OPTIONS / Start）；自己的 OpMode 忘了 `imu.reset()` |
+| 按一下触发好多次 | 直接读了 `gamepad1.a` → 用 `wasJustPressed`；用了按键绑定又自己调 `readButtons()` → 删掉 |
+
+**标定**
+
+| 症状 | 原因 → 怎么改 |
+|---|---|
+| 里程计 x / y 方向反 | `ODO_*_REVERSED`，改完重新 INIT |
+| 走直线距离不准 | `ODO_WHEEL_DIAMETER` |
+| 转一圈 `h` 不回 0 | `TRACK_WIDTH`（只影响不用 IMU 的场合：`Calib: Odometry` 和 Pedro） |
+| 原地转圈时 x / y 跟着漂 | `LATERAL_OFFSET` |
+| 纯平移时位置漂 | 死轮方向、换算或打滑，和 `LATERAL_OFFSET` 无关 |
+| `Calib: Odometry` 里都对，自动里方向反了 | 死轮和驱动电机共用端口 → 第 2 步警告 |
+
+**自动**
+
+| 症状 | 原因 → 怎么改 |
+|---|---|
+| 冲过头、来回晃 / 慢吞吞到不了 | `KP` 太大 / 太小 → 7.4 |
+| 改了 PID / `PASS_RADIUS` 没效果 | 命令在 INIT 时已建好 → 重新 INIT（`Routine Auto` 在 INIT 期间改就行） |
+| 一直卡在某一步 | 超时为 0 又到不了 → 设超时 |
+| 途经点附近绕圈 / 切角太多 | `PASS_RADIUS` 调大 / 调小 |
+| 自动太快、打滑 | 调小 `MAX_MOTOR_POWER` |
+| 并行组一 INIT 就报 `IllegalArgumentException` | 组里两个命令用同一子系统 |
+
+**路线文件**
+
+| 症状 | 原因 → 怎么改 |
+|---|---|
+| 列表里看不到我的路线 | 不在 `TeamCode/src/main/assets/routines/`、不是 `.json`，或没重新部署 |
+| “程序里没有叫 X 的动作” | 去 `RoutineActions.java` 登记（区分大小写） |
+| 改了路线，跑的还是旧的 | 看 INIT 屏幕上的“来源”：`APK` → 没重新部署；“机器人存储” → `/sdcard/FIRST/routines/` 里有同名文件，删掉 |
+| 途经点报错 | 途经点在最后、在等待 / 动作前，或在组里 → 改成停车点，或后面加“走到” |
+
+**编译和部署**
+
+| 症状 | 原因 → 怎么改 |
+|---|---|
+| `var`、`record`、`switch ->` 编译报错 | 只能用 Java 8 语法 |
+| 编译通过，上车一跑就崩（`NoSuchMethodError`） | 用了 API 26+ 的方法 → 10.1 |
+| 找不到 `com.pedropathing` | 联网重新 Sync |
+| 按 Pedro 官方文档改了参数没变化 | 被 `createFollower()` 覆盖了 → 改 `utils/Constants`（9.3） |
 
 ---
 
-## 14. 词汇表
+## 12. 附录：项目结构和词汇表
+
+### 12.1 项目结构
+
+最常打开：`utils/Constants.java`（数字）、`opmode/`（程序）、`routine/RoutineActions.java`（登记动作）、`subsystem/ExampleSubsystem.java`（机构模板）、仓库根目录的 `tools/route-editor/index.html`（路线编辑器）。
+
+<details>
+<summary>完整文件树（从仓库根目录算）</summary>
+
+```
+（仓库根目录）
+├─ TeamCode/
+│  ├─ build.gradle                    依赖：Dashboard、Pedro、JUnit
+│  └─ src/
+│     ├─ main/
+│     │  ├─ assets/routines/example_square.json    示例路线（24 英寸正方形）
+│     │  └─ java/org/firstinspires/ftc/teamcode/
+│     │     ├─ ROBOT_GUIDE.md（本手册）
+│     │     ├─ opmode/        MecanumTeleOp  FieldCentricTeleOp  MyTeleOp
+│     │     │                 MotorDirectionTest  OdometryTest  ImuTest  StrafeCalibration
+│     │     │                 AutoExample  RoutineAuto  MyAuto
+│     │     ├─ command/       Command  CommandScheduler  DefaultDriveCommand  Move
+│     │     │                 MoveToPositionCommand  MoveDistanceCommand  MoveSpeedTimeCommand
+│     │     │                 SequentialCommandGroup  ParallelCommandGroup  ParallelRaceGroup
+│     │     │                 WaitCommand  InstantCommand
+│     │     ├─ subsystem/     Subsystem  DriveSubsystem  ExampleSubsystem
+│     │     ├─ control/       TeleOpController（指令 → 四轮功率，含横移补偿）  PID
+│     │     ├─ hardware/      DriveHardware  DriveMath（麦轮解算、坐标旋转）
+│     │     ├─ input/         GamepadEx  Toggle  InputProcessor（死区 + 曲线）
+│     │     ├─ sensor/        Odometry  Encoder  RobotIMU  Potentiometer
+│     │     ├─ routine/       RoutineLoader  RoutineActions  RoutineFiles
+│     │     │                 RoutineContext  LoadedRoutine  RoutineException
+│     │     ├─ utils/         Constants  DashboardField  MathUtils  SlewRateLimiter
+│     │     └─ pedroPathing/  Constants  PoseCoordinates  Tuning
+│     └─ test/java/…          JUnit 测试
+├─ tools/route-editor/  index.html（路线编辑器）  field-biobuzz-2026.webp（默认场地图）
+├─ FtcRobotController/          FTC 官方 SDK 模块和示例，一般不改
+├─ doc/PROJECT_MINDMAP.md       另一份代码结构图（较旧，以本手册为准）
+├─ build.gradle  build.common.gradle  build.dependencies.gradle  settings.gradle
+└─ .github/workflows/teamcode-ci.yml  CI 配置
+```
+</details>
+
+### 12.2 词汇表
 
 | 词 | 意思 |
 |---|---|
-| **OpMode** | 一个可在驱动站运行的程序（`@TeleOp` 手动 / `@Autonomous` 自动） |
-| **TeleOp / Autonomous** | 比赛的手动赛段 / 自动赛段 |
-| **mecanum（麦轮）** | 能横移的全向轮；四轮不同方向组合可前后/左右/旋转 |
-| **strafe（横移）** | 不转头、整车左右平移 |
-| **odometry（里程计）** | 靠轮子转动量推算机器人在场地上的位置 |
-| **dead wheel（死轮）** | 不驱动、只用来测量的小轮（带编码器） |
-| **IMU** | Hub 内置的陀螺仪，测机器人朝向 (heading) |
-| **heading（航向）** | 机器人面朝的角度（逆时针为正） |
-| **PID** | 闭环控制：根据误差自动调功率去够到目标 |
-| **field-centric / robot-centric** | 摇杆方向相对"场地" / 相对"车头" |
-| **slew rate** | 限制功率每秒最多变多少（防猛冲/打滑，不受循环频率影响） |
-| **deadzone（死区）** | 摇杆轻微偏移忽略不计的范围 |
+| OpMode | 驱动站上能运行的一个程序；TeleOp = 手动，Autonomous = 自动（30 秒） |
+| INIT / ▶ START | 先按 INIT 初始化（建对象、选路线），再按 ▶ 开始 |
+| 驱动站 / Control Hub | 驾驶员用的设备和 App / 机器人上跑我们代码的主控（里面有 IMU） |
+| 麦轮 / 横移 | 能横移的全向轮 / 不转头、整车左右平移 |
+| 编码器 / 死轮 | 测轮子转了多少的传感器（单位 tick）/ 不驱动、只测量的带编码器小轮 |
+| IMU | Hub 里的陀螺仪，测朝向 |
+| 里程计 / 位姿 | 用死轮推算位置的程序 / x、y 加朝向 |
+| 场地相对 / 车头相对 | 摇杆方向相对场地 / 相对车头 |
+| 标定 | 跑 `Calib:` 程序，把参数和真车对上号 |
+| 子系统 / 命令 / 调度器 | 一个机构 / 一件要做的事 / 每圈安排命令、保证一个子系统只归一条命令 |
+| 默认命令 | 子系统空闲时自动运行的命令 |
+| 命令组 | 把几条命令组合成一条：顺序、并行、竞速 |
+| 停车点 / 途经点 | 停稳才算完成的“走到” / 不停车、进 `PASS_RADIUS` 就开向下一点的“走到” |
+| 容差 / 稳定时间 | 离目标多近算到 / 在容差内要连续保持多久 |
+| PID | 按误差自动调功率去够目标的闭环控制 |
+| 死区 / 加速度限制 | 摇杆小偏移当 0 / 限制功率每秒最多变多少（都只用于手动） |
+| 边沿检测 | 只在按下（或松开）那一瞬间触发一次 |
+| telemetry | 驱动站屏幕上的文字输出 |
+| FTC Dashboard / Panels | 浏览器调试面板 / Pedro 配套的网页面板 |

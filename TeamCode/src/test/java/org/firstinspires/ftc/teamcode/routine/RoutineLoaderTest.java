@@ -40,10 +40,10 @@ public class RoutineLoaderTest {
 
         assertEquals("示例：走方形", routine.name);
         assertEquals(0.0, routine.startX, EPSILON);
-        assertEquals(5, routine.stepDescriptions.size());
+        assertEquals(7, routine.stepDescriptions.size());
         assertEquals("走到 (24, 0) 朝向 0°，超时 3s", routine.stepDescriptions.get(0));
         assertEquals("等待 0.3s", routine.stepDescriptions.get(1));
-        assertEquals(4, routine.waypoints.size()); // start + three targets
+        assertEquals(5, routine.waypoints.size()); // start + four corners of the square
         assertTrue(routine.command.getRequirements().contains(drive));
     }
 
@@ -65,6 +65,17 @@ public class RoutineLoaderTest {
 
         assertEquals("走到 (1, 2) 朝向不变，不限时", routine.stepDescriptions.get(0));
         assertEquals("走到 (3, 4) 朝向不变，不限时", routine.stepDescriptions.get(1));
+    }
+
+    @Test
+    public void numericHeadingsAreNormalizedAndNeverMeanKeepHeading() throws Exception {
+        // -999 is MoveToPositionCommand's internal "keep heading" marker; as a number it is 81°.
+        LoadedRoutine routine = load(routine(
+                "{\"type\":\"moveTo\",\"x\":0,\"y\":0,\"heading\":-999}",
+                "{\"type\":\"moveTo\",\"x\":0,\"y\":0,\"heading\":270}"));
+
+        assertEquals("走到 (0, 0) 朝向 81°，不限时", routine.stepDescriptions.get(0));
+        assertEquals("走到 (0, 0) 朝向 -90°，不限时", routine.stepDescriptions.get(1));
     }
 
     @Test
@@ -141,6 +152,40 @@ public class RoutineLoaderTest {
                 .contains("x 必须是数字"));
         assertTrue(loadError(routine("{\"type\":\"parallel\",\"mode\":\"any\",\"steps\":[]}"))
                 .contains("all 或 race"));
+    }
+
+    @Test
+    public void passPointIsDescribedAndAllowedBeforeAnotherMove() throws Exception {
+        LoadedRoutine routine = load(routine(
+                "{\"type\":\"moveTo\",\"x\":24,\"y\":0,\"heading\":0,\"timeout\":2,\"pass\":true}",
+                "{\"type\":\"moveTo\",\"x\":24,\"y\":24,\"heading\":0,\"timeout\":2}"));
+
+        assertEquals("途经 (24, 0) 朝向 0°，超时 2s，不停车", routine.stepDescriptions.get(0));
+        assertTrue(routine.stepDescriptions.get(1).startsWith("走到"));
+    }
+
+    @Test
+    public void passPointMustBeFollowedByAMove() {
+        String pass = "{\"type\":\"moveTo\",\"x\":24,\"y\":0,\"pass\":true}";
+
+        String atEnd = loadError(routine("{\"type\":\"wait\",\"seconds\":0}", pass));
+        assertTrue(atEnd, atEnd.contains("第 2 步") && atEnd.contains("紧跟一个“走到”"));
+
+        String beforeWait = loadError(routine(pass, "{\"type\":\"wait\",\"seconds\":1}",
+                "{\"type\":\"moveTo\",\"x\":0,\"y\":0}"));
+        assertTrue(beforeWait, beforeWait.contains("第 1 步"));
+    }
+
+    @Test
+    public void passPointIsNotAllowedInsideAParallelGroup() {
+        String message = loadError(routine(
+                "{\"type\":\"parallel\",\"mode\":\"race\",\"steps\":["
+                        + "{\"type\":\"moveTo\",\"x\":24,\"y\":0,\"pass\":true},"
+                        + "{\"type\":\"wait\",\"seconds\":2}]}",
+                "{\"type\":\"moveTo\",\"x\":0,\"y\":0}"));
+
+        assertTrue(message, message.contains("第 1 步里的第 1 个"));
+        assertTrue(message, message.contains("同时执行"));
     }
 
     @Test

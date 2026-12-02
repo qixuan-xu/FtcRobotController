@@ -12,7 +12,9 @@ import java.util.List;
  * Draws the robot pose on the FTC Dashboard field overlay (and graphs x/y/heading).
  *
  * <p>Open the dashboard at {@code http://192.168.43.1:8080/dash} while connected to the robot's
- * Wi-Fi. The field uses inches with the same convention as {@link Odometry}: +X forward, +Y right.
+ * Wi-Fi. Positions are in inches in the project frame of {@link Odometry} (+X forward, +Y right).
+ * The Dashboard canvas uses +X up and +Y to the LEFT, so every Y is negated before drawing;
+ * otherwise the field picture would be a mirror image of the robot and the route editor.
  * This is the single most useful tool for tuning odometry and, later, autonomous paths.
  *
  * <pre>
@@ -53,7 +55,7 @@ public class DashboardField {
         TelemetryPacket packet = new TelemetryPacket();
         Canvas canvas = packet.fieldOverlay();
         canvas.setStroke("#4CAF50");
-        canvas.strokeCircle(targetX, targetY, 1.0);
+        canvas.strokeCircle(targetX, toCanvasY(targetY), 1.0);
         drawRobot(canvas, x, y, headingRad);
 
         packet.put("x (in)", x);
@@ -75,7 +77,7 @@ public class DashboardField {
             double[] ys = new double[waypoints.size()];
             for (int i = 0; i < waypoints.size(); i++) {
                 xs[i] = waypoints.get(i)[0];
-                ys[i] = waypoints.get(i)[1];
+                ys[i] = toCanvasY(waypoints.get(i)[1]);
             }
             canvas.setStroke("#9E9E9E");
             canvas.strokePolyline(xs, ys);
@@ -93,14 +95,20 @@ public class DashboardField {
         dashboard.sendTelemetryPacket(packet);
     }
 
+    /** Project +Y is robot-right; the Dashboard canvas's +Y is left. */
+    static double toCanvasY(double projectY) {
+        return -projectY;
+    }
+
     private void drawRobot(Canvas canvas, double x, double y, double headingRad) {
         double radius = Math.max(1.0, Math.abs(Constants.ROBOT_RADIUS));
         canvas.setStroke("#3F51B5");
-        canvas.strokeCircle(x, y, radius);
+        double cy = toCanvasY(y);
+        canvas.strokeCircle(x, cy, radius);
         // Heading indicator line.
+        // On the canvas (+Y left) a CCW-positive heading points toward +Y, as in standard math.
         double noseX = x + radius * Math.cos(headingRad);
-        // In our +Y-right coordinate frame, a positive (CCW) heading points toward -Y.
-        double noseY = y - radius * Math.sin(headingRad);
-        canvas.strokeLine(x, y, noseX, noseY);
+        double noseY = cy + radius * Math.sin(headingRad);
+        canvas.strokeLine(x, cy, noseX, noseY);
     }
 }
