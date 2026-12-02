@@ -115,6 +115,12 @@ public final class Constants {
     public static double MAX_ACCELERATION = 5.0;
     public static boolean DRIVE_SLEW_ENABLED = true;  // 仅 TeleOp 路径使用；自动 raw drive 不受影响
 
+    // [校准] 横移补偿：麦轮横移通常比前进慢（滚子打滑）。所有横移指令乘这个系数，
+    // 让同样大小的指令走出同样的速度——自动斜着走才是直线，场地驾驶的方向也更准。
+    // 跑 "Calib: Strafe" 标定（屏幕上直接给建议值）；手动和自动都生效，Pedro 有自己的标定不受影响。
+    // 1.0 = 不补偿；常见 1.05 ~ 1.25。
+    public static double STRAFE_MULTIPLIER = 1.0;
+
     // ========== Robot Dimensions (机器人尺寸) ==========
     // 根据实际机器人更新这些值
     public static double ROBOT_LENGTH = 18.0;      // 机器人长度 (inch)

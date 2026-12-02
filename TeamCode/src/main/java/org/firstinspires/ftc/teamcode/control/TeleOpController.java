@@ -74,11 +74,19 @@ public class TeleOpController {
      * Positive axes are forward, right strafe, and counter-clockwise turn.
      */
     public double[] updateRaw(double forward, double strafe, double turn) {
-        double[] powers = DriveMath.mecanum(forward, strafe, turn);
+        // Mecanum strafing is slower than driving forward; scale it up so the requested
+        // direction is the direction actually driven (Constants.STRAFE_MULTIPLIER).
+        double[] powers = DriveMath.mecanum(forward, strafe * strafeMultiplier(), turn);
         if (driveHardware != null) {
             driveHardware.setPowers(powers);
         }
         return powers;
+    }
+
+    /** Live {@link Constants#STRAFE_MULTIPLIER}, falling back to 1.0 if it is not a sane value. */
+    public static double strafeMultiplier() {
+        double m = Constants.STRAFE_MULTIPLIER;
+        return (m >= 0.5 && m <= 2.0) ? m : 1.0;
     }
 
     /** Enables/disables ramp limiting for driver-shaped updates; raw updates always bypass it. */

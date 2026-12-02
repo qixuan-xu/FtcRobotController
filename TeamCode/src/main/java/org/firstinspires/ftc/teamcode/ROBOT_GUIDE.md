@@ -247,6 +247,7 @@ src/test/java/ ← JUnit：坐标、控制、调度器、里程计、Pedro 坐�
 | **[必调]** | `IMU_LOGO_DIRECTION` / `IMU_USB_DIRECTION` | 第 3 步标定：按 Hub 安装方向 |
 | **[必调]** | `IMU_NAME` | 和配置里一致 |
 | [校准] | `TICKS_PER_REVOLUTION` / `WHEEL_DIAMETER` | 驱动电机规格，`MoveDistance` 用 |
+| [校准] | `STRAFE_MULTIPLIER` | 横移补偿：跑 `Calib: Strafe` 按屏幕建议填。补偿后斜着走才是直线（死轮标定好之后再做） |
 | [调优] | `DRIVE_KP/KI/KD` | `MoveDistance` 距离 PID |
 | [调优] | `TRANSLATION_KP/KI/KD` | `MoveToPosition` X/Y（inch）PID |
 | [调优] | `HEADING_KP/KI/KD` | `MoveToPosition` 航向（degree）PID |
@@ -279,6 +280,7 @@ src/test/java/ ← JUnit：坐标、控制、调度器、里程计、Pedro 坐�
 | `Calib: Motor Direction` | TeleOp | 标驱动电机方向 | A/B/X/Y 分别转 FL/FR/RL/RR |
 | `Calib: Odometry` | TeleOp | 标死轮方向 + 几何 | 手推；A 重置 |
 | `Calib: IMU` | TeleOp | 标 IMU 朝向 | 转机器人；A 归零 |
+| `Calib: Strafe` | TeleOp | 标横移补偿 `STRAFE_MULTIPLIER` | A 往前开、B 往右横移，屏幕给建议值 |
 | `Tuning` | TeleOp | Pedro 官方标定套件（见第 11 节） | 照 Pedro 文档 |
 
 ---
@@ -417,8 +419,9 @@ Routine Auto（选路线）                   INIT 时 dpad ↑↓ 选，▶ 开
 | 动作 | `RoutineActions` 里登记的命令 | 机构动作，按名字调用（8.3） |
 | 同时执行 | `ParallelCommandGroup` / `ParallelRaceGroup` | “全部完成才继续”或“任一完成就停”；组里最多一个“走到” |
 
+- **本赛季场地图**：编辑器默认就画 2026-27 BIOBUZZ 场地（`tools/route-editor/field-biobuzz-2026.webp`）。如果方向和你们定义的坐标不一样（↑ 是 +X），在“场地图片”里旋转/翻转。想换别的图就点“选择图片…”或直接拖进页面，用“裁掉图片边框”对齐；自己选的图只存在这台电脑的浏览器里。下个赛季把默认图换掉就行。
 - **坐标**：原点在场地中心，↑ +X、→ +Y，角度逆时针为正，单位英寸——和里程计完全一样。“起点”就是开局时里程计被设成的位姿。
-- **蓝色实线是预测轨迹**：编辑器按 `Constants` 的默认值模拟了 `MoveToPositionCommand`（直线、减速、停稳、途经点），能看到每步大概用时、会不会超时、总时间有没有超过 30 秒。因为横移比前进慢，斜着走的线会略微弯一点，这是真实的。速度是估计值，以真车为准；改了 PID 等参数就去编辑器的“预览参数”里同步。
+- **蓝色实线是预测轨迹**：编辑器按 `Constants` 的默认值模拟了 `MoveToPositionCommand`（直线、减速、停稳、途经点），能看到每步大概用时、会不会超时、总时间有没有超过 30 秒。它假设 `STRAFE_MULTIPLIER` 已经标定好（横移和前进一样快），所以线是直的，只在途经点处切一点角；真车要先跑 `Calib: Strafe` 才能走得这么直。速度是估计值，以真车为准。
 
 ### 8.2 放到机器人上
 1. 点“复制 JSON”（本地打开的编辑器还可以直接“下载 .json”）。
