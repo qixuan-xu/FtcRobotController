@@ -41,7 +41,7 @@ dependencies {
 
     // Pedro Pathing — path following. Versions match the copied pedroPathing/ config
     // package (from the Pedro Quickstart). Also requires compileSdk 34 (build.common.gradle).
-    // See ROBOT_GUIDE.md section 8 for tuning. Check pedropathing.com for newer versions.
+    // See ROBOT_GUIDE.md section 9 for tuning. Check pedropathing.com for newer versions.
     implementation 'com.pedropathing:ftc:2.1.2'
     implementation 'com.pedropathing:telemetry:1.0.0'
     implementation 'com.bylazar:fullpanels:1.0.12'

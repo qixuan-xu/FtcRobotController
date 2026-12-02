@@ -17,7 +17,7 @@ import org.firstinspires.ftc.teamcode.utils.DashboardField;
  *   <li><b>向前推</b> → left / right 两个读数都应增大（不对就翻 {@code ODO_LEFT/RIGHT_REVERSED}）。</li>
  *   <li><b>向右平移</b> → back 读数应增大（不对就翻 {@code ODO_BACK_REVERSED}）。</li>
  *   <li>推固定距离核对 X/Y（不准就修 {@code ODO_TICKS_PER_REVOLUTION}/{@code ODO_WHEEL_DIAMETER}）。</li>
- *   <li>原地转一整圈核对 heading（不准就修 {@code TRACK_WIDTH}；平移时位置漂移则修 {@code LATERAL_OFFSET}）。</li>
+ *   <li>原地转一整圈核对 heading（不准就修 {@code TRACK_WIDTH}）；原地转圈时 x/y 跟着漂，修 {@code LATERAL_OFFSET}。</li>
  * </ul>
  * 按 A 重置位姿到 (0,0,0)。
  */
