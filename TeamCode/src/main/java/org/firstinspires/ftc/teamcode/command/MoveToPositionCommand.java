@@ -25,6 +25,7 @@ import org.firstinspires.ftc.teamcode.utils.MathUtils;
  */
 public class MoveToPositionCommand implements Command {
     private final LongSupplier clock;
+    private final boolean updateOdometryDuringExecute;
     private CommandResult result = CommandResult.RUNNING;
     private DriveSubsystem drive;
     private Odometry odometry;
@@ -61,7 +62,14 @@ public class MoveToPositionCommand implements Command {
     public MoveToPositionCommand(DriveSubsystem drive, Odometry odometry,
                                 double targetX, double targetY, double targetHeading, long timeoutMs,
                                 LongSupplier clock) {
+        this(drive, odometry, targetX, targetY, targetHeading, timeoutMs, clock, true);
+    }
+
+    MoveToPositionCommand(DriveSubsystem drive, Odometry odometry,
+                          double targetX, double targetY, double targetHeading, long timeoutMs,
+                          LongSupplier clock, boolean updateOdometryDuringExecute) {
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.updateOdometryDuringExecute = updateOdometryDuringExecute;
         this.drive = drive;
         this.odometry = odometry;
         this.targetX = targetX;
@@ -110,8 +118,9 @@ public class MoveToPositionCommand implements Command {
         double dt = (currentTime - lastTime) / 1_000_000_000.0;
         lastTime = currentTime;
 
-        // Update odometry position
-        odometry.updatePosition();
+        if (updateOdometryDuringExecute) {
+            odometry.updatePosition();
+        }
 
         double currentX = odometry.getX();
         double currentY = odometry.getY();

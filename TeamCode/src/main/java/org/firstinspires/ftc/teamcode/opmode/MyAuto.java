@@ -34,9 +34,11 @@ public class MyAuto extends LinearOpMode {
 
             // 你的动作序列（TODO: 改成你要走的点 / 加机构动作）
             Command routine = new SequentialCommandGroup(
-                    move.moveToPosition(odo, 24, 0, 0, 3000),     // 走到 (24, 0)
+                    move.moveToPositionWithLoopOdometry(
+                            odo, 24, 0, 0, 3000), // 走到 (24, 0)
                     new WaitCommand(0.5),                          // 停 0.5 秒
-                    move.moveToPosition(odo, 24, 24, 90, 3000)     // 走到 (24, 24)，转到 90°
+                    move.moveToPositionWithLoopOdometry(
+                            odo, 24, 24, 90, 3000) // 走到 (24, 24)，转到 90°
                     // TODO: 继续往后加步骤…
             );
 
@@ -54,6 +56,7 @@ public class MyAuto extends LinearOpMode {
             scheduler.schedule(routine);
             while (opModeIsActive() && scheduler.isScheduled(routine)) {
                 loop.begin();
+                odo.updatePosition();
                 scheduler.run();                      // 每循环必须调一次
                 telemetry.addData("位置", "x %.1f  y %.1f  h %.1f",
                         odo.getX(), odo.getY(), odo.getHeadingDegrees());

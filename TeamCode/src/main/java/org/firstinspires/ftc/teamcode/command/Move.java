@@ -59,4 +59,11 @@ public class Move {
                                               double targetHeading, long timeoutMs) {
         return new MoveToPositionCommand(drive, odometry, targetX, targetY, targetHeading, timeoutMs);
     }
+
+    /** Uses the pose sampled by the OpMode before each scheduler loop. */
+    public MoveToPositionCommand moveToPositionWithLoopOdometry(
+            Odometry odometry, double targetX, double targetY, double targetHeading, long timeoutMs) {
+        return new MoveToPositionCommand(
+                drive, odometry, targetX, targetY, targetHeading, timeoutMs, System::nanoTime, false);
+    }
 }

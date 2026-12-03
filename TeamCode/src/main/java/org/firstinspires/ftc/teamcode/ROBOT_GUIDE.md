@@ -296,9 +296,9 @@ Move move = new Move(drive);
 CommandScheduler scheduler = new CommandScheduler();
 
 Command routine = new SequentialCommandGroup(
-    move.moveToPosition(odo, 24, 0, 0, 3000),   // 走到(24,0) 朝向0° 超时3秒
+    move.moveToPositionWithLoopOdometry(odo, 24, 0, 0, 3000),   // 走到(24,0) 朝向0° 超时3秒
     new WaitCommand(0.3),                         // 停0.3秒
-    move.moveToPosition(odo, 24, 24, 90, 3000),  // 走到(24,24) 转到90°
+    move.moveToPositionWithLoopOdometry(odo, 24, 24, 90, 3000),  // 走到(24,24) 转到90°
     new InstantCommand(() -> claw.open())         // 一次性动作(开爪子)
 );
 
@@ -306,10 +306,13 @@ waitForStart();
 odo.resetPosition();
 scheduler.schedule(routine);
 while (opModeIsActive() && scheduler.isScheduled(routine)) {
-    scheduler.run();                    // 每循环必须调一次
+    odo.updatePosition();               // 包括等待或执行机构动作时
+    scheduler.run();
 }
 drive.stop();
 ```
+
+自动主循环每轮先读定位，再运行命令。单独调用 `moveToPosition()` 时，命令会自己读定位。
 
 **命令组怎么选：**
 
@@ -322,7 +325,7 @@ drive.stop();
 ```java
 // "走到位，但最多给 2 秒" —— 超时保护
 new ParallelRaceGroup(
-    move.moveToPosition(odo, 48, 0, 0, 0),
+    move.moveToPositionWithLoopOdometry(odo, 48, 0, 0, 0),
     new WaitCommand(2.0)
 );
 ```
