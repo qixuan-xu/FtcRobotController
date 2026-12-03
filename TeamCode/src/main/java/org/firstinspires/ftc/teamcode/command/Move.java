@@ -1,0 +1,62 @@
+package org.firstinspires.ftc.teamcode.command;
+
+import org.firstinspires.ftc.teamcode.sensor.Encoder;
+import org.firstinspires.ftc.teamcode.sensor.Odometry;
+import org.firstinspires.ftc.teamcode.subsystem.DriveSubsystem;
+
+/**
+ * FTC Robot Movement Command Factory
+ * Creates FTC SDK style commands for robot movement.
+ * Provides factory methods for different movement types.
+ */
+public class Move {
+    private DriveSubsystem drive;
+
+    /**
+     * Constructor for Move factory.
+     * @param drive drive subsystem for motor output
+     */
+    public Move(DriveSubsystem drive) {
+        this.drive = drive;
+    }
+
+    /**
+     * Create a command to move the robot a specified distance using PID control with drive-encoder feedback.
+     * @param encoder the drive encoder measuring travel along the direction of motion
+     * @param targetDistance the target distance to move in inches (positive = forward, negative = backward)
+     * @param direction the direction to move (0-360 degrees, 0=forward, 90=right, 180=backward, 270=left)
+     * @param turn the turn speed while moving (-1.0 to 1.0, only affects yaw)
+     * @param timeoutMs timeout in milliseconds (0 = no timeout)
+     * @return MoveDistanceCommand instance
+     */
+    public MoveDistanceCommand moveDistance(Encoder encoder, double targetDistance,
+                                          double direction, double turn, long timeoutMs) {
+        return new MoveDistanceCommand(drive, encoder, targetDistance, direction, turn, timeoutMs);
+    }
+
+    /**
+     * Create a command to move the robot at a specified speed for a given time with optional turn.
+     * @param speed the movement speed (0.0 to 1.0)
+     * @param time the time to move in seconds
+     * @param direction the direction to move (0-360 degrees, 0=forward, 90=right, 180=backward, 270=left)
+     * @param turn the turn speed while moving (-1.0 to 1.0, only affects yaw)
+     * @return MoveSpeedTimeCommand instance
+     */
+    public MoveSpeedTimeCommand moveSpeedTime(double speed, double time, double direction, double turn) {
+        return new MoveSpeedTimeCommand(drive, speed, time, direction, turn);
+    }
+
+    /**
+     * Create a command to move the robot to a target position using odometry feedback.
+     * @param odometry the odometry system for position tracking
+     * @param targetX target X position in inches
+     * @param targetY target Y position in inches
+     * @param targetHeading target heading in degrees (-999 to keep current heading)
+     * @param timeoutMs timeout in milliseconds (0 = no timeout)
+     * @return MoveToPositionCommand instance
+     */
+    public MoveToPositionCommand moveToPosition(Odometry odometry, double targetX, double targetY,
+                                              double targetHeading, long timeoutMs) {
+        return new MoveToPositionCommand(drive, odometry, targetX, targetY, targetHeading, timeoutMs);
+    }
+}

@@ -18,7 +18,7 @@ public class MyTeleOp extends LinearOpMode {
         DriveSubsystem drive = new DriveSubsystem(hardwareMap);
         IntakeSubsystem intake = new IntakeSubsystem(hardwareMap);
         ShooterSubsystem shooter = new ShooterSubsystem(hardwareMap);
-        AprilTagVision vision = new AprilTagVision(hardwareMap)
+        AprilTagVision vision = new AprilTagVision(hardwareMap);
         LoopDiagnostics loop = new LoopDiagnostics();
         try {
             telemetry.addLine("准备好了，按 ▶ START");
@@ -64,6 +64,7 @@ public class MyTeleOp extends LinearOpMode {
         } finally {
             drive.stop();
             intake.stop();
+            vision.close();
         }
     }
 }

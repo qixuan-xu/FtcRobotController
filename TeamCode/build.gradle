@@ -16,18 +16,27 @@ apply plugin: 'com.android.application'
 apply from: '../build.common.gradle'
 apply from: '../build.dependencies.gradle'
 
+repositories {
+    maven { url = 'https://maven.brott.dev/' }
+    // Pedro Pathing (path following) maven repo.
+    maven { url = 'https://mymaven.bylazar.com/releases' }
+}
+
 android {
     namespace = 'org.firstinspires.ftc.teamcode'
 
     packagingOptions {
         jniLibs.useLegacyPackaging true
     }
+
+    testOptions {
+        // FTC SDK classes reference a few Android APIs even in otherwise pure logic tests.
+        unitTests.returnDefaultValues = true
+    }
 }
 
 dependencies {
     implementation project(':FtcRobotController')
-<<<<<<< Updated upstream
-=======
     implementation 'com.acmerobotics.dashboard:dashboard:0.6.0'
 
     // Pedro Pathing — path following. Versions match the copied pedroPathing/ config
@@ -41,5 +50,4 @@ dependencies {
     }
 
     testImplementation 'junit:junit:4.13.2'
->>>>>>> Stashed changes
 }
