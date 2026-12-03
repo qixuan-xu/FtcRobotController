@@ -52,6 +52,12 @@ public class TeleOpController {
         return updateRaw(inputs[0], inputs[1], inputs[2]);
     }
 
+    /** Shapes the driver's translation and uses the controller's turn power directly. */
+    public double[] updateWithTurnPower(double forwardInput, double strafeInput, double turnPower) {
+        double[] translation = processDriverInputs(forwardInput, strafeInput, 0.0);
+        return updateRaw(translation[0], translation[1], turnPower);
+    }
+
     private double[] processDriverInputs(double forwardInput, double strafeInput, double turnInput) {
         double forward = processor.process(forwardInput);
         double strafe = processor.process(strafeInput);

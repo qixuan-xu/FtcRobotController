@@ -33,13 +33,36 @@ public final class Constants {
 
     // ========== Shooter ==============
     // 所有shooter 需要的参数 详细见subsystem/ShooterSubsystem.java
-    public static final int SHOOTER_TICKS_PER_REV = 1;
-    public static int SHOOTER_TARGET_RPM = 1000;
+    public static final int SHOOTER_TICKS_PER_REV = 1500; // goBILDA 5201 输出轴
+    public static int SHOOTER_TARGET_RPM = 96; // 默认 2400 ticks/s
     public static final String SHOOTER_NAME = "ShooterMotor"; //TODO 记得改
     public static final boolean SHOOTER_REVERSED = false;
     public static final boolean SHOOTER_USE_VELOCITY = true;
-    public static final double SHOOTER_READY_TOLERANCE_RPM = 50; //Note 如果现在和目标转速的差小于这个数就代表准备完成
+    public static final double SHOOTER_READY_TOLERANCE_RPM = 5; //Note 如果现在和目标转速的差小于这个数就代表准备完成
     public static final double SHOOTER_POWER = 0.8; //note 用不着 因为Shooter_use_velocity = ture
+
+    // ========== Aiming Subsystem (瞄准/对准子系统) ==========
+    public static String AIM_SERVO_NAME = "aimServo";             // [必调] 瞄准/发射俯仰角控制舵机设备名
+    public static boolean AIM_SERVO_REVERSED = false;            // 舵机方向翻转
+    public static double AIM_SERVO_MIN_POS = 0.0;                // 舵机最小限制位置 (0.0 - 1.0)
+    public static double AIM_SERVO_MAX_POS = 1.0;                // 舵机最大限制位置 (0.0 - 1.0)
+    public static double AIM_SERVO_DEFAULT_POS = 0.5;            // 默认俯仰角度位置
+
+    // 瞄准 PID 控制（基于 AprilTag bearing 角度差计算底盘/机械臂转向功率）
+    public static double AIM_KP = 0.035;                         // P 增益 (角度度数 -> 转向功率 [-1, 1])
+    public static double AIM_KI = 0.000;                         // I 增益
+    public static double AIM_KD = 0.003;                         // D 增益
+    public static double AIM_HEADING_TOLERANCE_DEG = 1.5;        // 允许的对准容差(度)
+
+    // 默认瞄准目标 AprilTag ID
+    public static int AIM_TARGET_TAG_ID = 5;
+
+    // 距离 - 自动俯仰角/发射转速拟合系数 (自动根据目标距离 range 计算)
+    public static boolean AIM_AUTO_PITCH_ENABLED = true;         // 是否默认开启自动俯仰角调整
+    public static double AIM_BASE_RPM = 1000.0;                  // 近距离基础转速
+    public static double AIM_RPM_PER_INCH = 15.0;                // 距离每增加1英寸增加的RPM
+    public static double AIM_PITCH_BASE_POS = 0.3;               // 近距离基础舵机位置
+    public static double AIM_PITCH_PER_INCH = 0.005;             // 距离每增加1英寸增加的舵机位置
     // ========== PID Control ==========
     // [调优] 单编码器距离控制 PID（MoveDistance）
     // 调法: 先只加 KP 到刚开始震荡, 再加 KD 压震荡, 最后视稳态误差加一点 KI。

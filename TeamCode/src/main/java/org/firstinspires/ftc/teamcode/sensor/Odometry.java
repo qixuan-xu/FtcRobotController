@@ -8,17 +8,18 @@ import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.utils.MathUtils;
 
 import java.util.function.DoubleSupplier;
+import java.util.function.Supplier;
 
 /**
- * Two-wheel odometry using one forward pod, one strafe pod, and REV Hub yaw.
+ * Odometry combining REV Hub yaw with translation from pods or drive encoders.
  *
  * <p>Coordinates are in inches, with +X forward and +Y right at zero heading.
  * Heading is in radians, counterclockwise-positive.
  */
 public class Odometry {
-    private final Encoder forwardWheel;
-    private final Encoder strafeWheel;
+    private final Supplier<Translation> readTranslation;
     private final DoubleSupplier imuHeadingRadians;
+    private final boolean driveEncoders;
 
     private double currentX;
     private double currentY;
@@ -30,21 +31,65 @@ public class Odometry {
 
     public Odometry(HardwareMap hardwareMap) {
         this(
-                makeEncoder(hardwareMap, Constants.ODO_FORWARD_NAME, Constants.ODO_FORWARD_REVERSED),
-                makeEncoder(hardwareMap, Constants.ODO_STRAFE_NAME, Constants.ODO_STRAFE_REVERSED),
+                makePodEncoder(hardwareMap.get(DcMotor.class, Constants.ODO_FORWARD_NAME),
+                        Constants.ODO_FORWARD_REVERSED),
+                makePodEncoder(hardwareMap.get(DcMotor.class, Constants.ODO_STRAFE_NAME),
+                        Constants.ODO_STRAFE_REVERSED),
                 new RobotIMU(hardwareMap)::getHeadingRadians);
     }
 
     /** Builds odometry from explicit pods and a CCW-positive yaw source in radians. */
     public Odometry(Encoder forwardWheel, Encoder strafeWheel, DoubleSupplier imuHeadingRadians) {
-        this.forwardWheel = forwardWheel;
-        this.strafeWheel = strafeWheel;
+        this(() -> new Translation(forwardWheel.getInches(), strafeWheel.getInches()),
+                imuHeadingRadians, false);
+    }
+
+    private Odometry(Supplier<Translation> readTranslation, DoubleSupplier imuHeadingRadians,
+                     boolean driveEncoders) {
+        this.readTranslation = readTranslation;
         this.imuHeadingRadians = imuHeadingRadians;
+        this.driveEncoders = driveEncoders;
         resetPosition();
     }
 
-    private static Encoder makeEncoder(HardwareMap hardwareMap, String name, boolean reversed) {
-        DcMotor motor = hardwareMap.get(DcMotor.class, name);
+    /** Uses both configured odometry pods when available, or all four drive-wheel encoders. */
+    public static Odometry withDriveEncoderFallback(HardwareMap hardwareMap,
+                                                    DoubleSupplier imuHeadingRadians) {
+        DcMotor forwardPod = hardwareMap.tryGet(DcMotor.class, Constants.ODO_FORWARD_NAME);
+        DcMotor strafePod = hardwareMap.tryGet(DcMotor.class, Constants.ODO_STRAFE_NAME);
+        if (forwardPod != null && strafePod != null && forwardPod != strafePod) {
+            return new Odometry(makePodEncoder(forwardPod, Constants.ODO_FORWARD_REVERSED),
+                    makePodEncoder(strafePod, Constants.ODO_STRAFE_REVERSED), imuHeadingRadians);
+        }
+
+        DcMotor fl = hardwareMap.get(DcMotor.class, Constants.FL_NAME);
+        DcMotor fr = hardwareMap.get(DcMotor.class, Constants.FR_NAME);
+        DcMotor rl = hardwareMap.get(DcMotor.class, Constants.RL_NAME);
+        DcMotor rr = hardwareMap.get(DcMotor.class, Constants.RR_NAME);
+        return fromDriveEncoders(fl::getCurrentPosition, fr::getCurrentPosition,
+                rl::getCurrentPosition, rr::getCurrentPosition, imuHeadingRadians);
+    }
+
+    static Odometry fromDriveEncoders(Encoder.TickSource fl, Encoder.TickSource fr,
+                                     Encoder.TickSource rl, Encoder.TickSource rr,
+                                     DoubleSupplier imuHeadingRadians) {
+        double inchesPerTick = Constants.ticksToInches(1.0);
+        return new Odometry(() -> {
+            double frontLeft = fl.getTicks();
+            double frontRight = fr.getTicks();
+            double rearLeft = rl.getTicks();
+            double rearRight = rr.getTicks();
+            double forward = (frontLeft + frontRight + rearLeft + rearRight) / 4.0;
+            double strafe = (frontLeft - frontRight - rearLeft + rearRight) / 4.0;
+            return new Translation(forward * inchesPerTick, strafe * inchesPerTick);
+        }, imuHeadingRadians, true);
+    }
+
+    public boolean usesDriveEncoders() {
+        return driveEncoders;
+    }
+
+    private static Encoder makePodEncoder(DcMotor motor, boolean reversed) {
         Encoder encoder = new Encoder(() -> {
             int ticks = motor.getCurrentPosition();
             // Undo the SDK's drive-motor direction so both localizers use the same pod direction.
@@ -56,16 +101,19 @@ public class Odometry {
 
     /** Updates the pose from the latest pod and IMU readings. */
     public void updatePosition() {
-        double forwardInches = forwardWheel.getInches();
-        double strafeInches = strafeWheel.getInches();
+        Translation translation = readTranslation.get();
+        double forwardInches = translation.forwardInches;
+        double strafeInches = translation.strafeInches;
         double imuHeading = imuHeadingRadians.getAsDouble();
         double deltaHeading = wrapRadians(imuHeading - previousImuHeading);
 
         // A CCW turn moves a pod on the right forward and a pod ahead of center to the left.
-        double forward = forwardInches - previousForwardInches
-                - Constants.ODO_FORWARD_Y_OFFSET * deltaHeading;
-        double strafe = strafeInches - previousStrafeInches
-                + Constants.ODO_STRAFE_X_OFFSET * deltaHeading;
+        double forward = forwardInches - previousForwardInches;
+        double strafe = strafeInches - previousStrafeInches;
+        if (!driveEncoders) {
+            forward -= Constants.ODO_FORWARD_Y_OFFSET * deltaHeading;
+            strafe += Constants.ODO_STRAFE_X_OFFSET * deltaHeading;
+        }
 
         // Integrate the robot-relative twist over the turn, using the midpoint heading.
         double halfTurn = deltaHeading / 2.0;
@@ -117,9 +165,20 @@ public class Odometry {
         currentX = x;
         currentY = y;
         currentHeading = wrapRadians(heading);
-        previousForwardInches = forwardWheel.getInches();
-        previousStrafeInches = strafeWheel.getInches();
+        Translation translation = readTranslation.get();
+        previousForwardInches = translation.forwardInches;
+        previousStrafeInches = translation.strafeInches;
         previousImuHeading = imuHeadingRadians.getAsDouble();
+    }
+
+    private static final class Translation {
+        final double forwardInches;
+        final double strafeInches;
+
+        Translation(double forwardInches, double strafeInches) {
+            this.forwardInches = forwardInches;
+            this.strafeInches = strafeInches;
+        }
     }
 
     private static double wrapRadians(double radians) {

@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.command;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.qualcomm.robotcore.hardware.Gamepad;
@@ -113,6 +114,46 @@ public class AutonomousRawDriveTest {
         odometry.setPosition(0.0, 0.0, Math.toRadians(20.0));
         command.execute();
         assertTrue("reuse must hold the new initial heading", controller.turn > 0.0);
+    }
+
+    @Test
+    public void loopOdometryTracksDuringWaitAndIsOnlySampledOnceDuringMove() {
+        int[] forwardTicks = {0};
+        int[] yawSamples = {0};
+        Odometry odometry = new Odometry(
+                new Encoder(() -> forwardTicks[0], 1.0),
+                new Encoder(() -> 0, 1.0),
+                () -> {
+                    yawSamples[0]++;
+                    return 0.0;
+                });
+        CapturingController controller = new CapturingController();
+        Move move = new Move(new DriveSubsystem(controller));
+        MoveToPositionCommand moveCommand = move.moveToPositionWithLoopOdometry(
+                odometry, 10.0, 0.0, 0.0, 0);
+        long[] clock = {0L};
+        WaitCommand wait = new WaitCommand(1.0, () -> clock[0]);
+        CommandScheduler scheduler = new CommandScheduler();
+        scheduler.schedule(new SequentialCommandGroup(wait, moveCommand));
+
+        forwardTicks[0] = 2;
+        odometry.updatePosition();
+        scheduler.run();
+        assertFalse(wait.isFinished());
+        assertEquals(2.0, odometry.getX(), EPSILON);
+
+        clock[0] = 1_000_000_000L;
+        odometry.updatePosition();
+        scheduler.run();
+        assertTrue(wait.isFinished());
+
+        yawSamples[0] = 0;
+        forwardTicks[0] = 3;
+        odometry.updatePosition();
+        scheduler.run();
+        assertEquals(1, yawSamples[0]);
+        assertEquals(3.0, odometry.getX(), EPSILON);
+        assertEquals(1, controller.rawCalls);
     }
 
     private static Odometry zeroOdometry() {

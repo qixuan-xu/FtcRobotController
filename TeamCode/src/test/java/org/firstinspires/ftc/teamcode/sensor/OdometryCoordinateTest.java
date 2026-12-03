@@ -4,6 +4,7 @@ import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 public class OdometryCoordinateTest {
     private static final double EPSILON = 1e-9;
@@ -74,6 +75,35 @@ public class OdometryCoordinateTest {
         assertEquals(2.0, odometry.getX(), EPSILON);
         assertEquals(3.0, odometry.getY(), EPSILON);
         assertEquals(0.0, odometry.getHeading(), EPSILON);
+    }
+
+    @Test
+    public void driveEncodersEstimateTranslationAndUseImuYawForRotation() {
+        MutableTicks fl = new MutableTicks();
+        MutableTicks fr = new MutableTicks();
+        MutableTicks rl = new MutableTicks();
+        MutableTicks rr = new MutableTicks();
+        Odometry odometry = Odometry.fromDriveEncoders(fl, fr, rl, rr, () -> yaw);
+
+        // Forward 100 ticks and right 50 ticks give this combined wheel motion.
+        fl.value = rr.value = 150;
+        fr.value = rl.value = 50;
+        odometry.updatePosition();
+
+        assertTrue(odometry.usesDriveEncoders());
+        assertEquals(Constants.ticksToInches(100), odometry.getX(), EPSILON);
+        assertEquals(Constants.ticksToInches(50), odometry.getY(), EPSILON);
+
+        fl.value -= 30;
+        rl.value -= 30;
+        fr.value += 30;
+        rr.value += 30;
+        yaw = 0.3;
+        odometry.updatePosition();
+
+        assertEquals(Constants.ticksToInches(100), odometry.getX(), EPSILON);
+        assertEquals(Constants.ticksToInches(50), odometry.getY(), EPSILON);
+        assertEquals(yaw, odometry.getHeading(), EPSILON);
     }
 
     private Odometry odometry(double inchesPerTick) {

@@ -6,6 +6,7 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.teamcode.utils.Constants;
+import org.firstinspires.ftc.teamcode.vision.AprilTagVision;
 
 /**
  * 发射飞轮。
@@ -44,6 +45,8 @@ public class ShooterSubsystem implements Subsystem {
         }
     }
 
+
+
     public void stop() {
         running = false;
         motor.setPower(0);
@@ -55,7 +58,11 @@ public class ShooterSubsystem implements Subsystem {
 
     /** 当前转速（RPM）。没接编码器时恒为 0。 */
     public double getRpm() {
-        return motor.getVelocity() * 60.0 / Constants.SHOOTER_TICKS_PER_REV;
+        return getEncoderTicksPerSecond() * 60.0 / Constants.SHOOTER_TICKS_PER_REV;
+    }
+
+    public double getEncoderTicksPerSecond() {
+        return motor.getVelocity();
     }
 
     /**

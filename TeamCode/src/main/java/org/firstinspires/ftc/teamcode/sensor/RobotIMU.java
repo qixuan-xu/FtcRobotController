@@ -23,7 +23,9 @@ public class RobotIMU {
 
     public RobotIMU(HardwareMap hardwareMap, String name) {
         imu = hardwareMap.get(IMU.class, name);
-        imu.initialize(new IMU.Parameters(hubOrientation()));
+        if (!imu.initialize(new IMU.Parameters(hubOrientation()))) {
+            throw new IllegalStateException("IMU initialization failed: " + name);
+        }
     }
 
     /** Returns the shared Hub orientation for odometry and field-centric drive. */

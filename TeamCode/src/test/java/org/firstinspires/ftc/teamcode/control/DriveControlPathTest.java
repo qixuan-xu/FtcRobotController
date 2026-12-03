@@ -32,6 +32,19 @@ public class DriveControlPathTest {
     }
 
     @Test
+    public void automaticTurnBypassesDriverDeadzoneWhileTranslationIsShaped() {
+        TeleOpController controller = new TeleOpController(0.2, 2.0);
+        controller.setSlewEnabled(false);
+
+        double[] powers = controller.updateWithTurnPower(0.5, 0.0, 0.1);
+
+        assertArrayEquals(
+                new double[]{0.040625, 0.240625, 0.040625, 0.240625},
+                powers,
+                EPSILON);
+    }
+
+    @Test
     public void fieldCentricCurveIsAppliedBeforeCoordinateRotation() {
         TeleOpController controller = new TeleOpController(0.0, 2.0);
         controller.setSlewEnabled(false);
