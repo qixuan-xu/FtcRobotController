@@ -46,10 +46,12 @@ public class MyAuto extends LinearOpMode {
             // 你的动作序列（TODO: 改成你要走的点 / 加机构动作）
             Command routine = new SequentialCommandGroup(
                     move.moveToPositionWithLoopOdometry(
-                            odo, 9.1, 0, 0, 3000),
+                            odo, 16.5, 0.1, 0, 3000),
                     new WaitCommand(1),
                     move.moveToPositionWithLoopOdometry(
-                            odo, 0.5, -22.4, 90, 3000),
+                            odo, 8.6, -9.9, 90, 3000),
+                    move.moveToPositionWithLoopOdometry(
+                            odo, 0.6, -20.3, 90, 3000),
                     new WaitCommand(1),
                     move.moveToPositionWithLoopOdometry(
                             odo, 0.3, -47.8, 90, 3000),
