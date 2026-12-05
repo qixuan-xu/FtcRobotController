@@ -90,6 +90,7 @@ public class MyAuto extends LinearOpMode {
                 loop.begin();
                 odo.updatePosition();
                 scheduler.run();                      // 每循环必须调一次
+                telemetry.addLine("有啥不对的别自己改代码 找Allen去");
                 telemetry.addData("位置", "x %.1f  y %.1f  h %.1f",
                         odo.getX(), odo.getY(), odo.getHeadingDegrees());
                 LoopDiagnostics.addCommand(telemetry, "auto ", routine);
