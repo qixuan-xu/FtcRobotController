@@ -3,12 +3,14 @@ package org.firstinspires.ftc.teamcode.opmode;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
+import org.firstinspires.ftc.teamcode.command.Command;
 import org.firstinspires.ftc.teamcode.command.CommandScheduler;
 import org.firstinspires.ftc.teamcode.command.DefaultDriveCommand;
 import org.firstinspires.ftc.teamcode.command.InstantCommand;
 import org.firstinspires.ftc.teamcode.input.GamepadEx;
 import org.firstinspires.ftc.teamcode.sensor.RobotIMU;
 import org.firstinspires.ftc.teamcode.subsystem.DriveSubsystem;
+import org.firstinspires.ftc.teamcode.utils.LoopDiagnostics;
 
 /**
  * Field-centric mecanum TeleOp — also the showcase for the command framework.
@@ -32,33 +34,48 @@ public class FieldCentricTeleOp extends LinearOpMode {
     @Override
     public void runOpMode() {
         DriveSubsystem drive = new DriveSubsystem(hardwareMap);
-        RobotIMU imu = new RobotIMU(hardwareMap);
-        GamepadEx driver = new GamepadEx(gamepad1);
+        LoopDiagnostics loop = new LoopDiagnostics();
         CommandScheduler scheduler = new CommandScheduler();
+        try {
+            RobotIMU imu = new RobotIMU(hardwareMap);
+            GamepadEx driver = new GamepadEx(gamepad1);
 
-        // Default command = field-centric joystick driving whenever the drive is idle.
-        scheduler.setDefaultCommand(drive, new DefaultDriveCommand(drive, gamepad1, imu));
+            // Default command = field-centric joystick driving whenever the drive is idle.
+            scheduler.setDefaultCommand(drive, new DefaultDriveCommand(drive, gamepad1, imu));
 
-        // Edge-detected binding: reset heading once per OPTIONS press (not every loop it's held).
-        scheduler.whenPressed(driver, GamepadEx.Button.OPTIONS, new InstantCommand(imu::reset));
+            // Edge-detected binding: reset heading once per OPTIONS press (not every loop it's held).
+            scheduler.whenPressed(driver, GamepadEx.Button.OPTIONS, new InstantCommand(imu::reset));
 
-        // Bind mechanism commands the same way once the game is known, e.g.:
-        //   scheduler.whenPressed(driver, GamepadEx.Button.A, new ArmToPresetCommand(arm, ...));
+            // Bind mechanism commands the same way once the game is known, e.g.:
+            //   scheduler.whenPressed(driver, GamepadEx.Button.A, new ArmToPresetCommand(arm, ...));
 
-        telemetry.addLine("Field-centric ready. Press ▶ START.");
-        telemetry.update();
-
-        waitForStart();
-        imu.reset(); // current facing becomes "field forward"
-
-        while (opModeIsActive()) {
-            scheduler.run(); // also polls gamepad bindings for us
-
-            telemetry.addData("heading", "%.1f deg", imu.getHeadingDegrees());
+            telemetry.addLine("Field-centric ready. Press ▶ START.");
             telemetry.update();
-        }
 
-        scheduler.cancelAll();
-        drive.stop();
+            waitForStart();
+            if (isStopRequested()) {
+                return;
+            }
+            imu.reset(); // current facing becomes "field forward"
+
+            while (opModeIsActive()) {
+                loop.begin();
+                scheduler.run(); // also polls gamepad bindings for us
+
+                telemetry.addData("heading", "%.1f deg", imu.getHeadingDegrees());
+                int commandIndex = 0;
+                for (Command command : scheduler.getScheduledCommands()) {
+                    LoopDiagnostics.addCommand(telemetry, "command " + (++commandIndex) + " ", command);
+                }
+                loop.addTo(telemetry);
+                telemetry.update();
+            }
+        } finally {
+            try {
+                scheduler.cancelAll();
+            } finally {
+                drive.stop();
+            }
+        }
     }
 }

@@ -271,7 +271,7 @@ class LateralTuner extends OpMode {
     /** This initializes the PoseUpdater as well as the Panels telemetry. */
     @Override
     public void init_loop() {
-        telemetryM.debug("Pull your robot to the right " + DISTANCE + " inches. Your strafe ticks to inches will be shown on the telemetry.");
+        telemetryM.debug("Pull your robot to the left " + DISTANCE + " inches. Your strafe ticks to inches will be shown on the telemetry.");
         telemetryM.update(telemetry);
         drawCurrent();
     }
@@ -293,19 +293,7 @@ class LateralTuner extends OpMode {
     }
 }
 
-/**
- * This is the TurnTuner OpMode. This tracks the turning movement of the robot and displays the
- * necessary ticks to inches multiplier. This displayed multiplier is what's necessary to scale the
- * robot's current angle in ticks to the specified angle in radians. So, to use this, run the
- * tuner, then pull/push the robot to the specified angle using a protractor or lines on the ground.
- * When you're at the end of the angle, record the ticks to inches multiplier. Feel free to run
- * multiple trials and average the results. Then, input the multiplier into the turning ticks to
- * radians in your localizer of choice.
- *
- * @author Anyi Lin - 10158 Scott's Bots
- * @author Baron Henderson - 20077 The Indubitables
- * @version 1.0, 5/6/2024
- */
+/** Checks the REV Hub IMU's heading against a known rotation. */
 class TurnTuner extends OpMode {
     public static double ANGLE = 2 * Math.PI;
 
@@ -319,23 +307,20 @@ class TurnTuner extends OpMode {
     /** This initializes the PoseUpdater as well as the Panels telemetry. */
     @Override
     public void init_loop() {
-        telemetryM.debug("Turn your robot " + ANGLE + " radians. Your turn ticks to inches will be shown on the telemetry.");
+        telemetryM.debug("Turn your robot counterclockwise " + ANGLE + " radians to check the IMU heading.");
         telemetryM.update(telemetry);
 
         drawCurrent();
     }
 
     /**
-     * This updates the robot's pose estimate, and updates the Panels telemetry with the
-     * calculated multiplier and draws the robot.
+     * Updates the pose, displays the accumulated IMU angle, and draws the robot.
      */
     @Override
     public void loop() {
         follower.update();
 
-        telemetryM.debug("Total Angle: " + follower.getTotalHeading());
-        telemetryM.debug("The multiplier will display what your turn ticks to inches should be to scale your current angle to " + ANGLE + " radians.");
-        telemetryM.debug("Multiplier: " + (ANGLE / (follower.getTotalHeading() / follower.getPoseTracker().getLocalizer().getTurningMultiplier())));
+        telemetryM.debug("Total Angle (rad): " + follower.getTotalHeading());
         telemetryM.update(telemetry);
 
         drawCurrentAndHistory();
@@ -1620,7 +1605,7 @@ class OffsetsTuner extends OpMode {
     @Override
     public void init_loop() {
         telemetryM.debug("Prerequisite: Make sure both your offsets are set to 0 in your localizer constants.");
-        telemetryM.debug("Turn your robot " + Math.PI + " radians. Your offsets in inches will be shown on the telemetry.");
+        telemetryM.debug("Turn in place counterclockwise by " + Math.PI + " radians to measure the offsets.");
         telemetryM.update(telemetry);
 
         drawCurrent();
@@ -1637,8 +1622,8 @@ class OffsetsTuner extends OpMode {
         telemetryM.debug("Total Angle: " + follower.getTotalHeading());
 
         telemetryM.debug("The following values are the offsets in inches that should be applied to your localizer.");
-        telemetryM.debug("strafeX: " + ((72.0-follower.getPose().getX()) / 2.0));
-        telemetryM.debug("forwardY: " + ((72.0-follower.getPose().getY()) / 2.0));
+        telemetryM.debug("ODO_STRAFE_X_OFFSET: " + ((72.0 - follower.getPose().getX()) / 2.0));
+        telemetryM.debug("ODO_FORWARD_Y_OFFSET: " + ((follower.getPose().getY() - 72.0) / 2.0));
         telemetryM.update(telemetry);
 
         drawCurrentAndHistory();

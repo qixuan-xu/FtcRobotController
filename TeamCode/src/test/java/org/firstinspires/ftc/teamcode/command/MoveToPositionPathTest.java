@@ -123,6 +123,21 @@ public class MoveToPositionPathTest {
     }
 
     @Test
+    public void timedOutPassThroughStopsTheMotors() {
+        long[] nowNanos = {0L};
+        MoveToPositionCommand pass = new MoveToPositionCommand(
+                drive, odometry, 20.0, 0.0, 0.0, 1, () -> nowNanos[0]).passThrough(6.0);
+        pass.initialize();
+
+        nowNanos[0] = 1_000_000L;
+        pass.execute();
+        pass.end(false);
+
+        assertEquals(CommandResult.TIMED_OUT, pass.getResult());
+        assertEquals(1, controller.stops);
+    }
+
+    @Test
     public void stopPointStillStopsWhenItFinishes() {
         MoveToPositionCommand stop = new MoveToPositionCommand(drive, odometry, 5.0, 0.0, 0.0, 0);
 

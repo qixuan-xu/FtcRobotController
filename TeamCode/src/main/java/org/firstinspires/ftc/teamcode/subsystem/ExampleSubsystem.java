@@ -32,15 +32,25 @@ public class ExampleSubsystem implements Subsystem {
 
     private double targetInches;
     private boolean active;
-    private long lastTime = System.currentTimeMillis();
+    private final java.util.function.LongSupplier clock;
+    private long lastTime;
 
     public ExampleSubsystem(/* HardwareMap hardwareMap */) {
+        this(System::nanoTime);
+    }
+
+    public ExampleSubsystem(java.util.function.LongSupplier clock) {
+        this.clock = java.util.Objects.requireNonNull(clock, "clock");
         this.sensor = new Potentiometer();
         // this.motor = hardwareMap.get(DcMotor.class, "exampleMotor");
     }
 
     /** Commands the mechanism to hold a position (inches). */
     public void setTarget(double targetInches) {
+        if (!active) {
+            lastTime = clock.getAsLong();
+            pid.reset();
+        }
         this.targetInches = targetInches;
         this.active = true;
     }
@@ -61,8 +71,8 @@ public class ExampleSubsystem implements Subsystem {
         if (!active) {
             return;
         }
-        long now = System.currentTimeMillis();
-        double dt = (now - lastTime) / 1000.0;
+        long now = clock.getAsLong();
+        double dt = (now - lastTime) / 1_000_000_000.0;
         lastTime = now;
 
         double power = pid.update(targetInches, sensor.getDistance(), dt);

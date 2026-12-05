@@ -1,7 +1,9 @@
 package org.firstinspires.ftc.teamcode.command;
 
 import java.util.Collections;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.LongSupplier;
 
 import org.firstinspires.ftc.teamcode.subsystem.DriveSubsystem;
 import org.firstinspires.ftc.teamcode.subsystem.Subsystem;
@@ -12,6 +14,8 @@ import org.firstinspires.ftc.teamcode.utils.MathUtils;
  * FTC SDK style command implementation.
  */
 public class MoveSpeedTimeCommand implements Command {
+    private final LongSupplier clock;
+    private CommandResult result = CommandResult.RUNNING;
     private DriveSubsystem drive;
     private double speed;
     private double time;
@@ -19,7 +23,7 @@ public class MoveSpeedTimeCommand implements Command {
     private double turn;
 
     private long startTime;
-    private long timeMillis;
+    private long durationNanos;
     private boolean finished = false;
 
     /**
@@ -32,26 +36,38 @@ public class MoveSpeedTimeCommand implements Command {
      */
     public MoveSpeedTimeCommand(DriveSubsystem drive, double speed, double time,
                                double direction, double turn) {
+        this(drive, speed, time, direction, turn, System::nanoTime);
+    }
+
+    /** Clock must return monotonic nanoseconds; injectable for deterministic tests. */
+    public MoveSpeedTimeCommand(DriveSubsystem drive, double speed, double time,
+                               double direction, double turn, LongSupplier clock) {
+        this.clock = Objects.requireNonNull(clock, "clock");
         this.drive = drive;
         this.speed = MathUtils.clamp(speed, 0.0, 1.0);
         this.time = time;
         this.direction = direction;
         this.turn = MathUtils.clamp(turn, -1.0, 1.0);
-        this.timeMillis = (long) (time * 1000);
+        this.durationNanos = (long) (time * 1_000_000_000.0);
     }
 
     @Override
     public void initialize() {
-        startTime = System.currentTimeMillis();
+        startTime = clock.getAsLong();
         finished = false;
+        result = CommandResult.RUNNING;
     }
 
     @Override
     public void execute() {
-        long currentTime = System.currentTimeMillis();
+        if (finished) {
+            return;
+        }
+        long currentTime = clock.getAsLong();
 
         // Check if time elapsed
-        if (currentTime - startTime >= timeMillis) {
+        if (currentTime - startTime >= durationNanos) {
+            result = CommandResult.SUCCEEDED;
             finished = true;
             return;
         }
@@ -65,12 +81,21 @@ public class MoveSpeedTimeCommand implements Command {
     }
 
     @Override
+    public CommandResult getResult() {
+        return result;
+    }
+
+    @Override
     public boolean isFinished() {
         return finished;
     }
 
     @Override
     public void end(boolean interrupted) {
+        if (interrupted) {
+            result = CommandResult.INTERRUPTED;
+            finished = true;
+        }
         drive.stop(); // Always stop motors immediately.
     }
 

@@ -1,7 +1,11 @@
 package org.firstinspires.ftc.teamcode.command;
 
 import java.util.Collections;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 import org.firstinspires.ftc.teamcode.subsystem.DriveSubsystem;
 import org.firstinspires.ftc.teamcode.subsystem.Subsystem;
@@ -34,15 +38,19 @@ import org.firstinspires.ftc.teamcode.hardware.DriveMath;
  * files); if it is interrupted it stops the motors like any other command.
  */
 public class MoveToPositionCommand implements Command {
-    /** Marker for "keep whatever heading the robot has". */
+    /** Holds the heading sampled when the command initializes. */
     public static final double KEEP_HEADING = -999;
 
-    private DriveSubsystem drive;
-    private Odometry odometry;
-    private double targetX;
-    private double targetY;
-    private double targetHeading;
-    private long timeoutMs;
+    private final DriveSubsystem drive;
+    private final Odometry odometry;
+    private final double targetX;
+    private final double targetY;
+    private final double targetHeading;
+    private final long timeoutNanos;
+    private final LongSupplier clock;
+    private final boolean updateOdometryDuringExecute;
+    private double activeTargetHeading;
+    private CommandResult result = CommandResult.RUNNING;
     private double passRadius;       // 0 = stop at the target; > 0 = pass-through within this radius
 
     private PID pidX;
@@ -50,7 +58,8 @@ public class MoveToPositionCommand implements Command {
     private PID pidHeading;
     private long startTime;
     private long lastTime;
-    private long settleStart = -1;   // when we first entered tolerance (-1 = not yet)
+    private long settleStart;
+    private boolean settling;
     private boolean finished = false;
     private long lastSeenOdometryUpdate;
 
@@ -65,12 +74,27 @@ public class MoveToPositionCommand implements Command {
      */
     public MoveToPositionCommand(DriveSubsystem drive, Odometry odometry,
                                 double targetX, double targetY, double targetHeading, long timeoutMs) {
+        this(drive, odometry, targetX, targetY, targetHeading, timeoutMs, System::nanoTime);
+    }
+
+    /** Clock must return monotonic nanoseconds. */
+    public MoveToPositionCommand(DriveSubsystem drive, Odometry odometry,
+                                double targetX, double targetY, double targetHeading,
+                                long timeoutMs, LongSupplier clock) {
+        this(drive, odometry, targetX, targetY, targetHeading, timeoutMs, clock, true);
+    }
+
+    MoveToPositionCommand(DriveSubsystem drive, Odometry odometry,
+                          double targetX, double targetY, double targetHeading, long timeoutMs,
+                          LongSupplier clock, boolean updateOdometryDuringExecute) {
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.updateOdometryDuringExecute = updateOdometryDuringExecute;
         this.drive = drive;
         this.odometry = odometry;
         this.targetX = targetX;
         this.targetY = targetY;
         this.targetHeading = targetHeading;
-        this.timeoutMs = timeoutMs;
+        this.timeoutNanos = TimeUnit.MILLISECONDS.toNanos(timeoutMs);
 
         this.pidX = new PID(Constants.TRANSLATION_KP, Constants.TRANSLATION_KI,
                 Constants.TRANSLATION_KD);
@@ -106,10 +130,13 @@ public class MoveToPositionCommand implements Command {
         pidX.reset();
         pidY.reset();
         pidHeading.reset();
-        startTime = System.currentTimeMillis();
+        activeTargetHeading = targetHeading == KEEP_HEADING
+                ? odometry.getHeadingDegrees() : targetHeading;
+        startTime = clock.getAsLong();
         lastTime = startTime;
-        settleStart = -1;
+        settling = false;
         finished = false;
+        result = CommandResult.RUNNING;
         // Treat whatever pose exists right now as "seen": if the scheduler updates odometry before
         // our first execute(), we use that; otherwise execute() refreshes it itself.
         lastSeenOdometryUpdate = odometry.getUpdateCount();
@@ -117,22 +144,26 @@ public class MoveToPositionCommand implements Command {
 
     @Override
     public void execute() {
-        long currentTime = System.currentTimeMillis();
+        if (finished) {
+            return;
+        }
+        long currentTime = clock.getAsLong();
 
         // Check timeout
-        if (timeoutMs > 0 && currentTime - startTime >= timeoutMs) {
+        if (timeoutNanos > 0 && currentTime - startTime >= timeoutNanos) {
+            result = CommandResult.TIMED_OUT;
             finished = true;
             return;
         }
 
         // Measure the real loop time instead of assuming a fixed interval.
-        double dt = (currentTime - lastTime) / 1000.0;
+        double dt = (currentTime - lastTime) / 1_000_000_000.0;
         lastTime = currentTime;
 
         // Normally the scheduler already refreshed odometry this loop (it is a registered
         // subsystem). If nobody did — e.g. an OpMode forgot scheduler.register(odometry) — update it
         // here so the command still works. Never update twice: encoder/IMU reads cost loop time.
-        if (odometry.getUpdateCount() == lastSeenOdometryUpdate) {
+        if (updateOdometryDuringExecute && odometry.getUpdateCount() == lastSeenOdometryUpdate) {
             odometry.updatePosition();
         }
         lastSeenOdometryUpdate = odometry.getUpdateCount();
@@ -144,8 +175,7 @@ public class MoveToPositionCommand implements Command {
         // Calculate errors
         double errorX = targetX - currentX;
         double errorY = targetY - currentY;
-        boolean keepHeading = targetHeading == KEEP_HEADING;
-        double errorHeading = keepHeading ? 0 : MathUtils.normalizeAngle(targetHeading - currentHeading);
+        double errorHeading = MathUtils.normalizeAngle(activeTargetHeading - currentHeading);
         double distance = Math.hypot(errorX, errorY);
         double maxPower = maxTranslationPower();
 
@@ -154,6 +184,7 @@ public class MoveToPositionCommand implements Command {
         if (isPassThrough()) {
             if (distance < passRadius) {
                 // Close enough: hand over to the next move without touching the motors.
+                result = CommandResult.SUCCEEDED;
                 finished = true;
                 return;
             }
@@ -167,16 +198,18 @@ public class MoveToPositionCommand implements Command {
                             && Math.abs(errorY) < Constants.POSITION_TOLERANCE
                             && Math.abs(errorHeading) < Constants.HEADING_TOLERANCE;
             if (withinTolerance) {
-                if (settleStart < 0) {
+                if (!settling) {
+                    settling = true;
                     settleStart = currentTime;
                 }
-                if (currentTime - settleStart >= Constants.POSITION_SETTLING_MS) {
+                if (currentTime - settleStart >= TimeUnit.MILLISECONDS.toNanos(Constants.POSITION_SETTLING_MS)) {
+                    result = CommandResult.SUCCEEDED;
                     finished = true;
                     return;
                 }
                 // else: keep running PID below to hold position until settled.
             } else {
-                settleStart = -1; // drifted back out, restart the timer
+                settling = false; // drifted back out, restart the timer
             }
 
             // PID produces a velocity command in FIELD coordinates. Limit it as one vector so
@@ -189,7 +222,7 @@ public class MoveToPositionCommand implements Command {
                 fieldVy *= maxPower / magnitude;
             }
         }
-        double turn = keepHeading ? 0.0 : pidHeading.update(errorHeading, 0.0, dt);
+        double turn = pidHeading.update(errorHeading, 0.0, dt);
 
         // Both odometry and drivetrain use +X forward, +Y right and CCW-positive heading.
         double[] robotFrame = DriveMath.rotateToRobotFrame(
@@ -232,10 +265,32 @@ public class MoveToPositionCommand implements Command {
 
     @Override
     public void end(boolean interrupted) {
-        if (isPassThrough() && !interrupted) {
+        if (interrupted) {
+            result = CommandResult.INTERRUPTED;
+            finished = true;
+        }
+        if (isPassThrough() && !interrupted && result != CommandResult.TIMED_OUT) {
             return; // keep moving: the next move command takes over on the next loop
         }
         drive.stop(); // Always stop motors immediately.
+    }
+
+    @Override
+    public CommandResult getResult() {
+        return result;
+    }
+
+    @Override
+    public Map<String, Object> getDiagnostics() {
+        Map<String, Object> values = Command.super.getDiagnostics();
+        values.put("target X (in)", targetX);
+        values.put("target Y (in)", targetY);
+        values.put("target heading (deg)", activeTargetHeading);
+        values.put("error X (in)", targetX - odometry.getX());
+        values.put("error Y (in)", targetY - odometry.getY());
+        values.put("error heading (deg)",
+                MathUtils.normalizeAngle(activeTargetHeading - odometry.getHeadingDegrees()));
+        return values;
     }
 
     @Override

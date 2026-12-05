@@ -53,7 +53,7 @@ public class CommandScheduler {
 
     private enum BindType { PRESSED, HELD }
 
-    private enum MutationType { SCHEDULE, CANCEL, CANCEL_ALL }
+    private enum MutationType { SCHEDULE, SCHEDULE_DEFAULT, CANCEL, CANCEL_ALL }
 
     private static final class Mutation {
         final MutationType type;
@@ -230,7 +230,8 @@ public class CommandScheduler {
                 Command defaultCommand = defaultCommands.get(subsystem);
                 if (defaultCommand != null && !isSubsystemBusy(subsystem)
                         && !scheduled.contains(defaultCommand)) {
-                    schedule(defaultCommand);
+                    pendingMutations.addLast(
+                            new Mutation(MutationType.SCHEDULE_DEFAULT, defaultCommand));
                 }
             }
             applyPendingMutations();
@@ -287,12 +288,26 @@ public class CommandScheduler {
     private void cancelAllNow() {
         List<Command> interrupted = new ArrayList<>(scheduled);
         scheduled.clear();
-        for (Command command : interrupted) {
-            command.end(true);
+        RuntimeException failure = null;
+        try {
+            for (Command command : interrupted) {
+                try {
+                    command.end(true);
+                } catch (RuntimeException exception) {
+                    if (failure == null) {
+                        failure = exception;
+                    } else if (failure != exception) {
+                        failure.addSuppressed(exception);
+                    }
+                }
+            }
+        } finally {
+            // Discard restart requests even when an interruption callback fails.
+            pendingMutations.clear();
         }
-        // cancelAll is a terminal request for the current batch. Discard commands that an end()
-        // callback tried to enqueue while cancellation was in progress.
-        pendingMutations.clear();
+        if (failure != null) {
+            throw failure;
+        }
     }
 
     /** Applies a public mutation immediately unless a run-loop iteration or callback is active. */
@@ -316,6 +331,20 @@ public class CommandScheduler {
                     case SCHEDULE:
                         scheduleNow(mutation.command);
                         break;
+                    case SCHEDULE_DEFAULT:
+                        // Check at application time: earlier defaults in this batch may have
+                        // claimed requirements. A default must never interrupt an active owner.
+                        boolean allIdle = true;
+                        for (Subsystem requirement : mutation.command.getRequirements()) {
+                            if (isSubsystemBusy(requirement)) {
+                                allIdle = false;
+                                break;
+                            }
+                        }
+                        if (allIdle) {
+                            scheduleNow(mutation.command);
+                        }
+                        break;
                     case CANCEL:
                         cancelNow(mutation.command);
                         break;
@@ -334,6 +363,11 @@ public class CommandScheduler {
     /** @return true if the given command is currently scheduled. */
     public boolean isScheduled(Command command) {
         return scheduled.contains(command);
+    }
+
+    /** Snapshot for diagnostics; callers cannot mutate the scheduler. */
+    public List<Command> getScheduledCommands() {
+        return Collections.unmodifiableList(new ArrayList<>(scheduled));
     }
 
     /** @return true if any command is scheduled. */

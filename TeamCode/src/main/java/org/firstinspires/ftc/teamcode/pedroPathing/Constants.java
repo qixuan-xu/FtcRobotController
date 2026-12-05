@@ -6,10 +6,15 @@ import com.pedropathing.ftc.FollowerBuilder;
 import com.pedropathing.ftc.drivetrains.MecanumConstants;
 import com.pedropathing.ftc.localization.Encoder;
 import com.pedropathing.ftc.localization.constants.ThreeWheelConstants;
+import com.pedropathing.ftc.localization.constants.TwoWheelConstants;
 import com.pedropathing.paths.PathConstraints;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.IMU;
+
+import org.firstinspires.ftc.teamcode.sensor.Odometry;
+import org.firstinspires.ftc.teamcode.sensor.RobotIMU;
 
 /**
  * Pedro Pathing configuration backed by the project's shared robot constants.
@@ -29,31 +34,47 @@ public class Constants {
     public static MecanumConstants driveConstants = new MecanumConstants();
 
     public static ThreeWheelConstants localizerConstants = new ThreeWheelConstants();
+    public static TwoWheelConstants twoWheelConstants = new TwoWheelConstants();
 
     public static PathConstraints pathConstraints = new PathConstraints(0.99, 100, 1, 1);
 
     public static Follower createFollower(HardwareMap hardwareMap) {
-        validateSharedConfiguration(hardwareMap);
-        syncSharedConfiguration();
-        validateHardwareMap(hardwareMap);
+        if (hardwareMap == null) {
+            throw new IllegalArgumentException("Pedro requires a non-null HardwareMap");
+        }
+        boolean threePods = Odometry.hasThreePods(hardwareMap);
+        validateSharedConfiguration(threePods);
+        syncDriveConfiguration();
+        validateDriveHardware(hardwareMap);
 
         try {
-            return new FollowerBuilder(followerConstants, hardwareMap)
+            FollowerBuilder builder = new FollowerBuilder(followerConstants, hardwareMap)
                     .mecanumDrivetrain(driveConstants)
-                    .threeWheelLocalizer(localizerConstants)
-                    .pathConstraints(pathConstraints)
-                    .build();
+                    .pathConstraints(pathConstraints);
+            if (threePods) {
+                syncThreeWheelConfiguration();
+                builder.threeWheelLocalizer(localizerConstants);
+            } else {
+                syncTwoWheelConfiguration();
+                requireMotor(hardwareMap, twoWheelConstants.forwardEncoder_HardwareMapName,
+                        "forward odometry encoder");
+                requireMotor(hardwareMap, twoWheelConstants.strafeEncoder_HardwareMapName,
+                        "strafe odometry encoder");
+                hardwareMap.get(IMU.class, twoWheelConstants.IMU_HardwareMapName);
+                builder.twoWheelLocalizer(twoWheelConstants);
+            }
+            return builder.build();
         } catch (RuntimeException exception) {
             throw new IllegalStateException(
                     "Pedro follower initialization failed. Verify the four drive motors and "
-                            + "three odometry encoders in the Robot Controller configuration, "
+                            + "the configured odometry encoders and Hub IMU in the Robot Controller configuration, "
                             + "then tune the Pedro constants on the physical robot.",
                     exception);
         }
     }
 
     /** Copies the live, shared hardware values into Pedro immediately before follower creation. */
-    private static void syncSharedConfiguration() {
+    private static void syncDriveConfiguration() {
         driveConstants
                 .leftFrontMotorName(org.firstinspires.ftc.teamcode.utils.Constants.FL_NAME)
                 .leftRearMotorName(org.firstinspires.ftc.teamcode.utils.Constants.RL_NAME)
@@ -69,9 +90,33 @@ public class Constants {
                         org.firstinspires.ftc.teamcode.utils.Constants.RR_REVERSED))
                 .maxPower(org.firstinspires.ftc.teamcode.utils.Constants.MAX_MOTOR_POWER)
                 .useBrakeModeInTeleOp(true);
+    }
 
+    private static void syncTwoWheelConfiguration() {
         double inchesPerTick =
                 org.firstinspires.ftc.teamcode.utils.Constants.odoInchesPerTick();
+        twoWheelConstants
+                .forwardTicksToInches(inchesPerTick)
+                .strafeTicksToInches(inchesPerTick)
+                // Pedro 2.1.2 subtracts forwardPodY * heading delta, so right is positive here.
+                .forwardPodY(org.firstinspires.ftc.teamcode.utils.Constants.ODO_FORWARD_Y_OFFSET)
+                .strafePodX(org.firstinspires.ftc.teamcode.utils.Constants.ODO_STRAFE_X_OFFSET)
+                .forwardEncoder_HardwareMapName(
+                        org.firstinspires.ftc.teamcode.utils.Constants.ODO_FORWARD_NAME)
+                .strafeEncoder_HardwareMapName(
+                        org.firstinspires.ftc.teamcode.utils.Constants.ODO_STRAFE_NAME)
+                .forwardEncoderDirection(encoderDirection(
+                        org.firstinspires.ftc.teamcode.utils.Constants.ODO_FORWARD_REVERSED))
+                // Pedro measures strafe left, while the project measures strafe right.
+                .strafeEncoderDirection(encoderDirection(
+                        !org.firstinspires.ftc.teamcode.utils.Constants.ODO_STRAFE_REVERSED))
+                .IMU_HardwareMapName(org.firstinspires.ftc.teamcode.utils.Constants.IMU_NAME)
+                .IMU_Orientation(RobotIMU.hubOrientation());
+    }
+
+    private static void syncThreeWheelConfiguration() {
+        double inchesPerTick =
+                org.firstinspires.ftc.teamcode.utils.Constants.threePodInchesPerTick();
         double halfTrackWidth =
                 org.firstinspires.ftc.teamcode.utils.Constants.TRACK_WIDTH / 2.0;
 
@@ -99,12 +144,10 @@ public class Constants {
                         !org.firstinspires.ftc.teamcode.utils.Constants.ODO_BACK_REVERSED));
     }
 
-    private static void validateSharedConfiguration(HardwareMap hardwareMap) {
-        if (hardwareMap == null) {
-            throw new IllegalArgumentException("Pedro requires a non-null HardwareMap");
-        }
+    private static void validateSharedConfiguration(boolean threePods) {
         if (followerConstants == null || driveConstants == null
-                || localizerConstants == null || pathConstraints == null) {
+                || (threePods ? localizerConstants == null : twoWheelConstants == null)
+                || pathConstraints == null) {
             throw new IllegalStateException("Pedro constants objects must not be null");
         }
 
@@ -112,33 +155,53 @@ public class Constants {
         requireName(org.firstinspires.ftc.teamcode.utils.Constants.FR_NAME, "FR_NAME");
         requireName(org.firstinspires.ftc.teamcode.utils.Constants.RL_NAME, "RL_NAME");
         requireName(org.firstinspires.ftc.teamcode.utils.Constants.RR_NAME, "RR_NAME");
-        requireName(org.firstinspires.ftc.teamcode.utils.Constants.ODO_LEFT_NAME,
-                "ODO_LEFT_NAME");
-        requireName(org.firstinspires.ftc.teamcode.utils.Constants.ODO_RIGHT_NAME,
-                "ODO_RIGHT_NAME");
-        requireName(org.firstinspires.ftc.teamcode.utils.Constants.ODO_BACK_NAME,
-                "ODO_BACK_NAME");
-
-        requirePositiveFinite(org.firstinspires.ftc.teamcode.utils.Constants.TRACK_WIDTH,
-                "TRACK_WIDTH");
-        requirePositiveFinite(
-                org.firstinspires.ftc.teamcode.utils.Constants.ODO_TICKS_PER_REVOLUTION,
-                "ODO_TICKS_PER_REVOLUTION");
-        requirePositiveFinite(
-                org.firstinspires.ftc.teamcode.utils.Constants.ODO_WHEEL_DIAMETER,
-                "ODO_WHEEL_DIAMETER");
-
         double maxPower = org.firstinspires.ftc.teamcode.utils.Constants.MAX_MOTOR_POWER;
         if (!Double.isFinite(maxPower) || maxPower <= 0.0 || maxPower > 1.0) {
             throw new IllegalStateException("MAX_MOTOR_POWER must be in (0, 1]");
         }
-        if (!Double.isFinite(org.firstinspires.ftc.teamcode.utils.Constants.LATERAL_OFFSET)) {
-            throw new IllegalStateException("LATERAL_OFFSET must be finite");
+        if (threePods) {
+            requireName(org.firstinspires.ftc.teamcode.utils.Constants.ODO_LEFT_NAME,
+                    "ODO_LEFT_NAME");
+            requireName(org.firstinspires.ftc.teamcode.utils.Constants.ODO_RIGHT_NAME,
+                    "ODO_RIGHT_NAME");
+            requireName(org.firstinspires.ftc.teamcode.utils.Constants.ODO_BACK_NAME,
+                    "ODO_BACK_NAME");
+
+            requirePositiveFinite(org.firstinspires.ftc.teamcode.utils.Constants.TRACK_WIDTH,
+                    "TRACK_WIDTH");
+            requirePositiveFinite(
+                    org.firstinspires.ftc.teamcode.utils.Constants.THREE_POD_TICKS_PER_REVOLUTION,
+                    "THREE_POD_TICKS_PER_REVOLUTION");
+            requirePositiveFinite(
+                    org.firstinspires.ftc.teamcode.utils.Constants.THREE_POD_WHEEL_DIAMETER,
+                    "THREE_POD_WHEEL_DIAMETER");
+
+            if (!Double.isFinite(org.firstinspires.ftc.teamcode.utils.Constants.LATERAL_OFFSET)) {
+                throw new IllegalStateException("LATERAL_OFFSET must be finite");
+            }
+        } else {
+            requireName(org.firstinspires.ftc.teamcode.utils.Constants.ODO_FORWARD_NAME,
+                    "ODO_FORWARD_NAME");
+            requireName(org.firstinspires.ftc.teamcode.utils.Constants.ODO_STRAFE_NAME,
+                    "ODO_STRAFE_NAME");
+            requireName(org.firstinspires.ftc.teamcode.utils.Constants.IMU_NAME, "IMU_NAME");
+
+            requirePositiveFinite(
+                    org.firstinspires.ftc.teamcode.utils.Constants.ODO_TICKS_PER_REVOLUTION,
+                    "ODO_TICKS_PER_REVOLUTION");
+            requirePositiveFinite(
+                    org.firstinspires.ftc.teamcode.utils.Constants.ODO_WHEEL_DIAMETER,
+                    "ODO_WHEEL_DIAMETER");
+
+            if (!Double.isFinite(org.firstinspires.ftc.teamcode.utils.Constants.ODO_FORWARD_Y_OFFSET)
+                    || !Double.isFinite(org.firstinspires.ftc.teamcode.utils.Constants.ODO_STRAFE_X_OFFSET)) {
+                throw new IllegalStateException("Odometry pod offsets must be finite");
+            }
         }
     }
 
     /** Checks all devices up front so an invalid configuration fails before Pedro mutates motors. */
-    private static void validateHardwareMap(HardwareMap hardwareMap) {
+    private static void validateDriveHardware(HardwareMap hardwareMap) {
         requireMotor(hardwareMap, org.firstinspires.ftc.teamcode.utils.Constants.FL_NAME,
                 "front-left drive motor");
         requireMotor(hardwareMap, org.firstinspires.ftc.teamcode.utils.Constants.FR_NAME,
@@ -147,12 +210,6 @@ public class Constants {
                 "rear-left drive motor");
         requireMotor(hardwareMap, org.firstinspires.ftc.teamcode.utils.Constants.RR_NAME,
                 "rear-right drive motor");
-        requireMotor(hardwareMap, org.firstinspires.ftc.teamcode.utils.Constants.ODO_LEFT_NAME,
-                "left odometry encoder");
-        requireMotor(hardwareMap, org.firstinspires.ftc.teamcode.utils.Constants.ODO_RIGHT_NAME,
-                "right odometry encoder");
-        requireMotor(hardwareMap, org.firstinspires.ftc.teamcode.utils.Constants.ODO_BACK_NAME,
-                "back/strafe odometry encoder");
     }
 
     private static void requireMotor(HardwareMap hardwareMap, String name, String description) {

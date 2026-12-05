@@ -1,20 +1,26 @@
 package org.firstinspires.ftc.teamcode.command;
 
 import java.util.Collections;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
+import org.firstinspires.ftc.teamcode.control.PID;
+import org.firstinspires.ftc.teamcode.sensor.Encoder;
 import org.firstinspires.ftc.teamcode.subsystem.DriveSubsystem;
 import org.firstinspires.ftc.teamcode.subsystem.Subsystem;
 import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.utils.MathUtils;
-import org.firstinspires.ftc.teamcode.sensor.Encoder;
-import org.firstinspires.ftc.teamcode.control.PID;
 
 /**
  * Command to move the robot a specified distance using PID control with drive-encoder feedback.
  * FTC SDK style command implementation.
  */
 public class MoveDistanceCommand implements Command {
+    private final LongSupplier clock;
+    private CommandResult result = CommandResult.RUNNING;
     private DriveSubsystem drive;
     private Encoder encoder;
     private double targetDistance;
@@ -40,6 +46,14 @@ public class MoveDistanceCommand implements Command {
      */
     public MoveDistanceCommand(DriveSubsystem drive, Encoder encoder,
                               double targetDistance, double direction, double turn, long timeoutMs) {
+        this(drive, encoder, targetDistance, direction, turn, timeoutMs, System::nanoTime);
+    }
+
+    /** Clock must return monotonic nanoseconds; injectable for deterministic tests. */
+    public MoveDistanceCommand(DriveSubsystem drive, Encoder encoder,
+                              double targetDistance, double direction, double turn, long timeoutMs,
+                                LongSupplier clock) {
+        this.clock = Objects.requireNonNull(clock, "clock");
         this.drive = drive;
         this.encoder = encoder;
         this.targetDistance = targetDistance;
@@ -55,17 +69,22 @@ public class MoveDistanceCommand implements Command {
         pid.reset();
         startPosition = encoder.getInches();
         targetPosition = startPosition + targetDistance;
-        startTime = System.currentTimeMillis();
+        startTime = clock.getAsLong();
         lastTime = startTime;
         finished = false;
+        result = CommandResult.RUNNING;
     }
 
     @Override
     public void execute() {
-        long currentTime = System.currentTimeMillis();
+        if (finished) {
+            return;
+        }
+        long currentTime = clock.getAsLong();
 
         // Check timeout
-        if (timeoutMs > 0 && currentTime - startTime >= timeoutMs) {
+        if (timeoutMs > 0 && currentTime - startTime >= TimeUnit.MILLISECONDS.toNanos(timeoutMs)) {
+            result = CommandResult.TIMED_OUT;
             finished = true;
             return;
         }
@@ -75,12 +94,13 @@ public class MoveDistanceCommand implements Command {
 
         // Check if close enough to target
         if (Math.abs(error) < Constants.DISTANCE_TOLERANCE) {
+            result = CommandResult.SUCCEEDED;
             finished = true;
             return;
         }
 
         // Measure the real loop time instead of assuming a fixed interval.
-        double dt = (currentTime - lastTime) / 1000.0;
+        double dt = (currentTime - lastTime) / 1_000_000_000.0;
         lastTime = currentTime;
 
         // PID control for speed
@@ -96,13 +116,30 @@ public class MoveDistanceCommand implements Command {
     }
 
     @Override
+    public CommandResult getResult() {
+        return result;
+    }
+
+    @Override
     public boolean isFinished() {
         return finished;
     }
 
     @Override
     public void end(boolean interrupted) {
+        if (interrupted) {
+            result = CommandResult.INTERRUPTED;
+            finished = true;
+        }
         drive.stop(); // Always stop motors immediately.
+    }
+
+    @Override
+    public Map<String, Object> getDiagnostics() {
+        Map<String, Object> values = Command.super.getDiagnostics();
+        values.put("target distance (in)", targetDistance);
+        values.put("distance error (in)", targetPosition - encoder.getInches());
+        return values;
     }
 
     @Override

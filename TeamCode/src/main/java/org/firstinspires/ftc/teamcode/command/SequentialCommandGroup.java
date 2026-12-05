@@ -4,22 +4,34 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 import org.firstinspires.ftc.teamcode.subsystem.Subsystem;
 
 /**
- * Runs a list of commands one after another. Finishes when the last command finishes.
+ * Runs commands in order. By default, a timeout stops the sequence before the next step.
  * Itself a {@link Command}, so it can be scheduled or nested inside other groups.
  */
 public class SequentialCommandGroup implements Command {
     private final List<Command> commands = new ArrayList<>();
+    public enum TimeoutPolicy { STOP, CONTINUE }
+
+    private final TimeoutPolicy timeoutPolicy;
+    private CommandResult result = CommandResult.RUNNING;
+    private boolean timedOut;
     private int index = -1;
     private boolean finished = false;
     private boolean initialized = false;
 
     public SequentialCommandGroup(Command... commands) {
+        this(TimeoutPolicy.STOP, commands);
+    }
+
+    /** STOP prevents later actions from starting when a child times out. */
+    public SequentialCommandGroup(TimeoutPolicy timeoutPolicy, Command... commands) {
+        this.timeoutPolicy = Objects.requireNonNull(timeoutPolicy, "timeoutPolicy");
         addCommands(commands);
     }
 
@@ -40,6 +52,8 @@ public class SequentialCommandGroup implements Command {
         initialized = true;
         index = -1;
         finished = false;
+        timedOut = false;
+        result = CommandResult.RUNNING;
         advance();
     }
 
@@ -47,6 +61,7 @@ public class SequentialCommandGroup implements Command {
         index++;
         if (index >= commands.size()) {
             finished = true;
+            result = timedOut ? CommandResult.TIMED_OUT : CommandResult.SUCCEEDED;
             return;
         }
         commands.get(index).initialize();
@@ -61,6 +76,14 @@ public class SequentialCommandGroup implements Command {
         current.execute();
         if (current.isFinished()) {
             current.end(false);
+            if (current.getResult() == CommandResult.TIMED_OUT) {
+                timedOut = true;
+                if (timeoutPolicy == TimeoutPolicy.STOP) {
+                    result = CommandResult.TIMED_OUT;
+                    finished = true;
+                    return;
+                }
+            }
             advance();
         }
     }
@@ -70,10 +93,7 @@ public class SequentialCommandGroup implements Command {
         return finished;
     }
 
-    /**
-     * @return index of the command running now (0-based); -1 before {@code initialize()};
-     *         equal to the number of commands once the group has finished.
-     */
+    /** Returns the zero-based index of the active step, or -1 before initialization. */
     public int getCurrentIndex() {
         return index;
     }
@@ -81,8 +101,28 @@ public class SequentialCommandGroup implements Command {
     @Override
     public void end(boolean interrupted) {
         if (interrupted && !finished && index >= 0 && index < commands.size()) {
+            result = CommandResult.INTERRUPTED;
+            finished = true;
             commands.get(index).end(true);
         }
+    }
+
+    @Override
+    public CommandResult getResult() {
+        return result;
+    }
+
+    @Override
+    public Map<String, Object> getDiagnostics() {
+        Map<String, Object> values = Command.super.getDiagnostics();
+        values.put("sequence step", Math.min(index + 1, commands.size()) + "/" + commands.size());
+        if (!commands.isEmpty() && index >= 0) {
+            Command current = commands.get(Math.min(index, commands.size() - 1));
+            for (Map.Entry<String, Object> entry : current.getDiagnostics().entrySet()) {
+                values.put("step " + entry.getKey(), entry.getValue());
+            }
+        }
+        return values;
     }
 
     @Override

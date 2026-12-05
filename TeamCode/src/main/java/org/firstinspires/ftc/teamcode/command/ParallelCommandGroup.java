@@ -15,6 +15,8 @@ import org.firstinspires.ftc.teamcode.subsystem.Subsystem;
  */
 public class ParallelCommandGroup implements Command {
     private final List<Command> commands = new ArrayList<>();
+    private CommandResult result = CommandResult.RUNNING;
+    private boolean timedOut;
     private boolean[] done;
     private boolean finished = false;
     private boolean initialized = false;
@@ -61,6 +63,8 @@ public class ParallelCommandGroup implements Command {
         initialized = true;
         done = new boolean[commands.size()];
         finished = commands.isEmpty();
+        timedOut = false;
+        result = finished ? CommandResult.SUCCEEDED : CommandResult.RUNNING;
         for (Command command : commands) {
             command.initialize();
         }
@@ -80,6 +84,7 @@ public class ParallelCommandGroup implements Command {
             command.execute();
             if (command.isFinished()) {
                 command.end(false);
+                timedOut |= command.getResult() == CommandResult.TIMED_OUT;
                 done[i] = true;
             } else {
                 allDone = false;
@@ -87,6 +92,7 @@ public class ParallelCommandGroup implements Command {
         }
         if (allDone) {
             finished = true;
+            result = timedOut ? CommandResult.TIMED_OUT : CommandResult.SUCCEEDED;
         }
     }
 
@@ -100,11 +106,19 @@ public class ParallelCommandGroup implements Command {
         if (!interrupted || done == null) {
             return;
         }
+        result = CommandResult.INTERRUPTED;
+        finished = true;
         for (int i = 0; i < commands.size(); i++) {
             if (!done[i]) {
+                done[i] = true;
                 commands.get(i).end(true);
             }
         }
+    }
+
+    @Override
+    public CommandResult getResult() {
+        return result;
     }
 
     @Override

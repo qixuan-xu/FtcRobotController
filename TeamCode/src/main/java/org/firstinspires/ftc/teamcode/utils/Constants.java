@@ -12,7 +12,7 @@ import com.acmerobotics.dashboard.config.Config;
  * 下面用 [必调] 标出的项目，不改对机器人就跑不正常。完整说明见 ROBOT_GUIDE.md。
  * <ol>
  *   <li>[必调] 驱动电机方向 FL/FR/RL/RR_REVERSED —— 先确认四个轮子都"正功率前进"。</li>
- *   <li>[必调] 里程计 TRACK_WIDTH / LATERAL_OFFSET —— 用尺子实测，决定定位精度。</li>
+ *   <li>[必调] 里程计 ODO_FORWARD_Y_OFFSET / ODO_STRAFE_X_OFFSET —— 用尺子实测，决定定位精度。</li>
  *   <li>[必调] 里程计 pod 方向 ODO_*_REVERSED + 线数/轮径 ODO_TICKS/DIAMETER。</li>
  *   <li>[必调] IMU 安装方向 IMU_LOGO_DIRECTION / IMU_USB_DIRECTION。</li>
  *   <li>[必调] 设备名 *_NAME —— 必须和 Robot Controller 配置里的名字完全一致。</li>
@@ -23,49 +23,97 @@ import com.acmerobotics.dashboard.config.Config;
 @Config
 public final class Constants {
 
+
+
+
     // 防止被实例化 (Prevent instantiation)
     private Constants() {}
 
+
+
+    // ========== Shooter ==============
+    // 所有shooter 需要的参数 详细见subsystem/ShooterSubsystem.java
+    public static final int SHOOTER_TICKS_PER_REV = 1500; // goBILDA 5201 输出轴
+    public static int SHOOTER_TARGET_RPM = 96; // 默认 2400 ticks/s
+    public static final String SHOOTER_NAME = "ShooterMotor"; //TODO 记得改
+    public static final boolean SHOOTER_REVERSED = false;
+    public static final boolean SHOOTER_USE_VELOCITY = true;
+    public static final double SHOOTER_READY_TOLERANCE_RPM = 5; //Note 如果现在和目标转速的差小于这个数就代表准备完成
+    public static final double SHOOTER_POWER = 0.8; //note 用不着 因为Shooter_use_velocity = ture
+
+    // ========== Aiming Subsystem (瞄准/对准子系统) ==========
+    public static String AIM_SERVO_NAME = "aimServo";             // [必调] 瞄准/发射俯仰角控制舵机设备名
+    public static boolean AIM_SERVO_REVERSED = false;            // 舵机方向翻转
+    public static double AIM_SERVO_MIN_POS = 0.0;                // 舵机最小限制位置 (0.0 - 1.0)
+    public static double AIM_SERVO_MAX_POS = 1.0;                // 舵机最大限制位置 (0.0 - 1.0)
+    public static double AIM_SERVO_DEFAULT_POS = 0.5;            // 默认俯仰角度位置
+
+    // 瞄准 PID 控制（基于 AprilTag bearing 角度差计算底盘/机械臂转向功率）
+    public static double AIM_KP = 0.035;                         // P 增益 (角度度数 -> 转向功率 [-1, 1])
+    public static double AIM_KI = 0.000;                         // I 增益
+    public static double AIM_KD = 0.003;                         // D 增益
+    public static double AIM_HEADING_TOLERANCE_DEG = 1.5;        // 允许的对准容差(度)
+
+    // 默认瞄准目标 AprilTag ID
+    public static int AIM_TARGET_TAG_ID = 5;
+
+    // 距离 - 自动俯仰角/发射转速拟合系数 (自动根据目标距离 range 计算)
+    public static boolean AIM_AUTO_PITCH_ENABLED = true;         // 是否默认开启自动俯仰角调整
+    public static double AIM_BASE_RPM = 1000.0;                  // 近距离基础转速
+    public static double AIM_RPM_PER_INCH = 15.0;                // 距离每增加1英寸增加的RPM
+    public static double AIM_PITCH_BASE_POS = 0.3;               // 近距离基础舵机位置
+    public static double AIM_PITCH_PER_INCH = 0.005;             // 距离每增加1英寸增加的舵机位置
     // ========== PID Control ==========
     // [调优] 单编码器距离控制 PID（MoveDistance）
     // 调法: 先只加 KP 到刚开始震荡, 再加 KD 压震荡, 最后视稳态误差加一点 KI。
-    public static double DRIVE_KP = 0.8;        // Proportional gain (larger = faster response)
+    public static double DRIVE_KP = 0.8;        // Proportional gain (largerz = faster response)
     public static double DRIVE_KI = 0.0;        // Integral gain (corrects steady-state error)
     public static double DRIVE_KD = 0.1;        // Derivative gain (dampens oscillation)
 
     // [调优] 位姿控制必须把“英寸”和“角度”分开调，不能共用一套增益。
     // Defaults intentionally preserve the old shared controller behavior; tune each group on-robot.
-    public static double TRANSLATION_KP = 0.8;   // MoveToPosition X/Y (inches)
+    public static double TRANSLATION_KP = 0.8;   //TODO MoveToPosition X/Y (inches)
     public static double TRANSLATION_KI = 0.0;
     public static double TRANSLATION_KD = 0.1;
-    public static double HEADING_KP = 0.8;       // MoveToPosition heading (degrees)
+    public static double HEADING_KP = 0.8;       //TODO MoveToPosition heading (degrees)
     public static double HEADING_KI = 0.0;
     public static double HEADING_KD = 0.1;
 
     // PID计算的输出限制（防止积分饱和）
     // Output limits prevent motor commands from exceeding [-1.0, 1.0]
-    public static double PID_MIN_OUTPUT = -1.0;
-    public static double PID_MAX_OUTPUT = 1.0;
-    public static double PID_MIN_INTEGRAL = -1.0;
-    public static double PID_MAX_INTEGRAL = 1.0;
+    public static double PID_MIN_OUTPUT = -1.0; //TODO
+    public static double PID_MAX_OUTPUT = 1.0;  //TODO
+    public static double PID_MIN_INTEGRAL = -1.0;   //TODO
+    public static double PID_MAX_INTEGRAL = 1.0;    //TODO
 
     // ========== Position Control Tolerances (到位判据) ==========
     // [调优] 自动到位的容差与稳定时间。太松会差很远就算到位，太紧可能永远到不了。
-    public static double POSITION_TOLERANCE = 0.5;   // X/Y 到位容差 (inch), 用于 MoveToPosition
+    public static double POSITION_TOLERANCE = 0.5;   //TODO X/Y 到位容差 (inch), 用于 MoveToPosition
     public static double HEADING_TOLERANCE = 2.0;    // 航向到位容差 (deg), 用于 MoveToPosition
     public static double DISTANCE_TOLERANCE = 0.1;   // 直线距离容差 (inch), 用于 MoveDistance
     // 必须在容差内连续保持这么久才算"到位", 防止终点附近来回抖动。
     public static long POSITION_SETTLING_MS = 150;
-    // [调优] 途经点（不停车）半径 (inch)：进入这个范围就开向下一个点。太小会在点附近绕圈，
-    // 太大会提前拐弯、切角。只影响路线里勾了"途经"的点。
+
     public static double PASS_RADIUS = 6.0;
 
     // ========== Odometry (里程计) ==========
+    // [必调] 两个定位轮相对旋转中心的偏移，单位 inch。以下是旧安装位置的估值。
+    public static double ODO_FORWARD_Y_OFFSET = -7.1; // 前后轮横向偏移，右为正
+    public static double ODO_STRAFE_X_OFFSET = -6.5;  // 横移轮前后偏移，前为正
+    public static double ROBOT_RADIUS = 7.1;         // 机器人半径 (inch)
+
+    // [必调] 定位轮插入的 REV Hub 电机编码器口，在 Robot Controller 中的设备名
+    public static String ODO_FORWARD_NAME = "odoLeft";
+    public static String ODO_STRAFE_NAME = "odoBack";
+
+    // [必调] 前进时 forward 增大，向右平移时 strafe 增大
+    public static boolean ODO_FORWARD_REVERSED = false;
+    public static boolean ODO_STRAFE_REVERSED = false;
+
     // 三轮死轮里程计参数，用于机器人位置追踪
     // [必调] 用卷尺实测，单位 inch。错了会直接导致定位/航向漂移。
     public static double TRACK_WIDTH = 14.2;       // 左右平行轮间距 (inch)
     public static double LATERAL_OFFSET = -6.5;    // 横向轮 X 偏移：中心前方为正，后方为负 (inch)
-    public static double ROBOT_RADIUS = 7.1;       // 机器人半径 (inch)
 
     // [必调] 里程计死轮编码器的设备名 (必须和 Robot Controller 配置里的端口名完全一致)
     public static String ODO_LEFT_NAME = "odoLeft";
@@ -79,17 +127,20 @@ public final class Constants {
 
     // ========== Encoder (编码器) ==========
     // [校准] 驱动电机编码器参数 (用于 MoveDistance)。按你的电机规格改。
-    public static double TICKS_PER_REVOLUTION = 537.7;  // REV HD Hex电机规格
+    public static double TICKS_PER_REVOLUTION = 537.7;  //TODO REV HD Hex电机规格
     public static double WHEEL_DIAMETER = 3.77953;      // 驱动轮直径 (inch)
 
-    // [必调] 死轮里程计 pod 的编码器参数 (默认 REV through-bore + 35mm 轮)，决定 inch 换算
-    public static double ODO_TICKS_PER_REVOLUTION = 8192.0;  // REV through-bore 每转线数
-    public static double ODO_WHEEL_DIAMETER = 1.37795;       // 死轮直径 (inch, 35mm)
+    public static double THREE_POD_TICKS_PER_REVOLUTION = 8192.0; // REV through-bore
+    public static double THREE_POD_WHEEL_DIAMETER = 1.37795; // inch (35 mm)
+
+    // goBILDA 4-Bar 默认 32 mm、2000 ticks/rev。48 mm Swingarm 只需修改轮径。
+    public static double ODO_TICKS_PER_REVOLUTION = 2000.0;
+    public static double ODO_WHEEL_DIAMETER = 32.0 / 25.4; // inch
 
     // ========== Input Processor (输入处理) ==========
     // [调优] 手柄死区和输入曲线，按驾驶员手感调。
-    public static double DEADZONE = 0.08;        // 摇杆死区（低于此值认为0）
-    public static double CURVE_POWER = 2.0;      // 输入曲线幂次（>1 低速更细腻）
+    public static double DEADZONE = 0.08;        //TODO 摇杆死区（低于此值认为0）
+    public static double CURVE_POWER = 4.0;      //TODO 输入曲线幂次（>1 低速更细腻）
 
     // ========== Motor Control (电机控制) ==========
     // 电机功率范围
@@ -97,16 +148,16 @@ public final class Constants {
     public static double MIN_MOTOR_POWER = -1.0;
 
     // [必调] 驱动电机设备名 (必须和 Robot Controller 配置里的名字完全一致)
-    public static String FL_NAME = "FL";
-    public static String FR_NAME = "FR";
-    public static String RL_NAME = "RL";
-    public static String RR_NAME = "RR";
+    public static String FL_NAME = "FL";    //TODO
+    public static String FR_NAME = "FR";    //TODO
+    public static String RL_NAME = "RL";    //TODO
+    public static String RR_NAME = "RR";    //TODO
 
     // [必调] 驱动电机方向：跑 MecanumTeleOp 时确认每个轮子"正摇杆=前进"，不对就翻这里。
-    public static boolean FL_REVERSED = true;
-    public static boolean FR_REVERSED = false;
-    public static boolean RL_REVERSED = true;
-    public static boolean RR_REVERSED = false;
+    public static boolean FL_REVERSED = true; //TODO
+    public static boolean FR_REVERSED = false;  //TODO
+    public static boolean RL_REVERSED = false;   //TODO
+    public static boolean RR_REVERSED = true;  //TODO
 
     // ========== Movement Timing (移动时序) ==========
     public static long UPDATE_INTERVAL_MS = 10;    // 每个控制周期10毫秒 (参考值)
@@ -123,26 +174,26 @@ public final class Constants {
 
     // ========== Robot Dimensions (机器人尺寸) ==========
     // 根据实际机器人更新这些值
-    public static double ROBOT_LENGTH = 18.0;      // 机器人长度 (inch)
+    public static double ROBOT_LENGTH = 18.0;      //TODO 机器人长度 (inch)
     public static double ROBOT_WIDTH = 16.5;       // 机器人宽度 (inch)
 
     // ========== Potentiometer (电位器) ==========
     // 线性电位器参数，用于测量物理伸展距离
-    public static double POTENTIOMETER_MAX_DISTANCE = 24.0;    // 最大伸展距离 (inch)
+    public static double POTENTIOMETER_MAX_DISTANCE = 24.0;    //TODO 最大伸展距离 (inch)
     public static double POTENTIOMETER_DEFAULT_OFFSET = 0.0;   // 默认零点偏移 (inch)
 
     // ========== IMU (惯性测量单元) ==========
     // Control/Expansion Hub 内置 IMU，朝向决定 yaw 的正方向。
     // [必调] 按 Hub 在机器人上的实际安装方向改下面两个字符串，否则场地相对驾驶/航向全错。
     // 取值见 RevHubOrientationOnRobot 枚举: UP/DOWN/LEFT/RIGHT/FORWARD/BACKWARD。
-    public static String IMU_NAME = "imu";                 // [必调] 与配置里的 IMU 名一致
-    public static String IMU_LOGO_DIRECTION = "UP";       // Hub 上 REV logo 朝向
-    public static String IMU_USB_DIRECTION = "FORWARD";   // Hub 上 USB 口朝向
+    public static String IMU_NAME = "imu";                 //TODO [必调] 与配置里的 IMU 名一致
+    public static String IMU_LOGO_DIRECTION = "UP";       //TODO Hub 上 REV logo 朝向
+    public static String IMU_USB_DIRECTION = "FORWARD";   //TODO Hub 上 USB 口朝向
 
     // ========== Camera (摄像头安装位置) ==========
     // Project frame: X forward, Y right, Z upward. Convert explicitly at vision APIs that use
     // the FTC right-handed (+Y left) frame. Distances are inches; angles are degrees.
-    public static double CAMERA_X_OFFSET = 0.0;
+    public static double CAMERA_X_OFFSET = 0.0;     //TODO 记得改
     public static double CAMERA_Y_OFFSET = 0.0;
     public static double CAMERA_Z_OFFSET = 0.0;
     public static double CAMERA_YAW = 0.0;
@@ -157,10 +208,15 @@ public final class Constants {
 
     /** Converts odometry dead-wheel encoder ticks to inches using live pod settings. */
     public static double odoTicksToInches(double ticks) {
-        return ticks * Math.PI * ODO_WHEEL_DIAMETER / ODO_TICKS_PER_REVOLUTION;
+        return ticks * odoInchesPerTick();
     }
 
-    /** Inches travelled per odometry tick (used by {@link Encoder}-style conversions). */
+    /** Inches travelled per tick for the three-pod setup. */
+    public static double threePodInchesPerTick() {
+        return Math.PI * THREE_POD_WHEEL_DIAMETER / THREE_POD_TICKS_PER_REVOLUTION;
+    }
+
+    /** Inches travelled per odometry tick for the two-pod setup. */
     public static double odoInchesPerTick() {
         return Math.PI * ODO_WHEEL_DIAMETER / ODO_TICKS_PER_REVOLUTION;
     }

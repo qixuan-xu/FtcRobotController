@@ -198,6 +198,81 @@ public class CommandSchedulerSafetyTest {
         }
     }
 
+    @Test
+    public void defaultWaitsUntilAllItsRequirementsAreIdle() {
+        CommandScheduler scheduler = new CommandScheduler();
+        Subsystem drive = new Subsystem() { };
+        Subsystem arm = new Subsystem() { };
+        RecordingCommand defaultCommand = requiringBoth(drive, arm);
+        RecordingCommand action = new RecordingCommand(arm, Integer.MAX_VALUE);
+        scheduler.setDefaultCommand(drive, defaultCommand);
+        scheduler.schedule(action);
+
+        scheduler.run();
+
+        assertTrue(scheduler.isScheduled(action));
+        assertFalse(scheduler.isScheduled(defaultCommand));
+        assertEquals(0, action.endCount);
+        scheduler.cancel(action);
+        scheduler.run();
+        assertTrue(scheduler.isScheduled(defaultCommand));
+    }
+
+    @Test
+    public void overlappingDefaultsDoNotInterruptEachOtherInSameBatch() {
+        CommandScheduler scheduler = new CommandScheduler();
+        Subsystem drive = new Subsystem() { };
+        Subsystem arm = new Subsystem() { };
+        RecordingCommand first = requiringBoth(drive, arm);
+        RecordingCommand second = new RecordingCommand(arm, Integer.MAX_VALUE);
+        scheduler.setDefaultCommand(drive, first);
+        scheduler.setDefaultCommand(arm, second);
+
+        scheduler.run();
+        scheduler.run();
+
+        assertTrue(scheduler.isScheduled(first));
+        assertFalse(scheduler.isScheduled(second));
+        assertEquals(1, first.initializeCount);
+        assertEquals(0, first.endCount);
+        assertEquals(0, second.initializeCount);
+    }
+
+    private static RecordingCommand requiringBoth(Subsystem first, Subsystem second) {
+        return new RecordingCommand(first, Integer.MAX_VALUE) {
+            @Override
+            public Set<Subsystem> getRequirements() {
+                return new java.util.HashSet<>(java.util.Arrays.asList(first, second));
+            }
+        };
+    }
+
+    @Test
+    public void cancelAllStillCleansOtherCommandsWhenOneEndThrows() {
+        CommandScheduler scheduler = new CommandScheduler();
+        RecordingCommand restart = new RecordingCommand(null, 1);
+        RecordingCommand broken = new RecordingCommand(null, Integer.MAX_VALUE) {
+            @Override
+            public void end(boolean interrupted) {
+                scheduler.schedule(restart);
+                throw new IllegalStateException("cleanup failed");
+            }
+        };
+        RecordingCommand other = new RecordingCommand(null, Integer.MAX_VALUE);
+        scheduler.schedule(broken);
+        scheduler.schedule(other);
+        try {
+            scheduler.cancelAll();
+            fail("expected cleanup failure");
+        } catch (IllegalStateException expected) {
+            assertEquals("cleanup failed", expected.getMessage());
+        }
+        assertEquals(1, other.endCount);
+        assertTrue(other.lastInterrupted);
+        assertFalse(scheduler.isAnyRunning());
+        assertEquals(0, restart.initializeCount);
+    }
+
     private static void assertSharedRequirementRejected(Runnable action) {
         try {
             action.run();

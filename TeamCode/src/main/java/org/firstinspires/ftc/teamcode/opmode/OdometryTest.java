@@ -16,7 +16,7 @@ import org.firstinspires.ftc.teamcode.utils.DashboardField;
  * <ul>
  *   <li><b>向前推</b> → left / right 两个读数都应增大（不对就翻 {@code ODO_LEFT/RIGHT_REVERSED}）。</li>
  *   <li><b>向右平移</b> → back 读数应增大（不对就翻 {@code ODO_BACK_REVERSED}）。</li>
- *   <li>推固定距离核对 X/Y（不准就修 {@code ODO_TICKS_PER_REVOLUTION}/{@code ODO_WHEEL_DIAMETER}）。</li>
+ *   <li>推固定距离核对 X/Y（不准就修 {@code THREE_POD_TICKS_PER_REVOLUTION}/{@code THREE_POD_WHEEL_DIAMETER}）。</li>
  *   <li>原地转一整圈核对 heading（不准就修 {@code TRACK_WIDTH}）；原地转圈时 x/y 跟着漂，修 {@code LATERAL_OFFSET}。</li>
  * </ul>
  * 按 A 重置位姿到 (0,0,0)。
@@ -26,6 +26,11 @@ public class OdometryTest extends LinearOpMode {
 
     @Override
     public void runOpMode() {
+        if (!Odometry.hasThreePods(hardwareMap)) {
+            calibrateTwoPods();
+            return;
+        }
+
         Encoder left = makePod(Constants.ODO_LEFT_NAME, Constants.ODO_LEFT_REVERSED);
         Encoder right = makePod(Constants.ODO_RIGHT_NAME, Constants.ODO_RIGHT_REVERSED);
         Encoder back = makePod(Constants.ODO_BACK_NAME, Constants.ODO_BACK_REVERSED);
@@ -53,8 +58,30 @@ public class OdometryTest extends LinearOpMode {
         }
     }
 
+    private void calibrateTwoPods() {
+        Odometry odometry = new Odometry(hardwareMap);
+        DashboardField field = new DashboardField();
+        telemetry.addLine("两轮 + IMU。手推机器人观察读数，按 A 重置位姿。");
+        telemetry.update();
+
+        waitForStart();
+        odometry.resetPosition();
+        while (opModeIsActive()) {
+            if (gamepad1.a) {
+                odometry.resetPosition();
+            }
+            odometry.updatePosition();
+            field.draw(odometry);
+            telemetry.addData("pod forward/strafe (in)", "%.2f / %.2f",
+                    odometry.getForwardPodInches(), odometry.getStrafePodInches());
+            telemetry.addData("pose", "x %.2f  y %.2f  h %.1f",
+                    odometry.getX(), odometry.getY(), odometry.getHeadingDegrees());
+            telemetry.update();
+        }
+    }
+
     private Encoder makePod(String name, boolean reversed) {
-        Encoder encoder = new Encoder(hardwareMap.get(DcMotor.class, name), Constants.odoInchesPerTick());
+        Encoder encoder = new Encoder(hardwareMap.get(DcMotor.class, name), Constants.threePodInchesPerTick());
         encoder.setReversed(reversed);
         return encoder;
     }

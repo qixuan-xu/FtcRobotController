@@ -16,6 +16,9 @@ import org.firstinspires.ftc.teamcode.subsystem.Subsystem;
  */
 public class ParallelRaceGroup implements Command {
     private final List<Command> commands = new ArrayList<>();
+    private CommandResult result = CommandResult.RUNNING;
+    private boolean[] completed;
+    private boolean ended;
     private boolean finished = false;
     private boolean initialized = false;
 
@@ -60,6 +63,9 @@ public class ParallelRaceGroup implements Command {
     public void initialize() {
         initialized = true;
         finished = commands.isEmpty();
+        completed = new boolean[commands.size()];
+        ended = false;
+        result = finished ? CommandResult.SUCCEEDED : CommandResult.RUNNING;
         for (Command command : commands) {
             command.initialize();
         }
@@ -70,13 +76,18 @@ public class ParallelRaceGroup implements Command {
         if (finished) {
             return;
         }
-        for (Command command : commands) {
+        boolean timedOut = false;
+        for (int i = 0; i < commands.size(); i++) {
+            Command command = commands.get(i);
             command.execute();
-            if (command.isFinished()) {
+            completed[i] = command.isFinished();
+            if (completed[i]) {
                 finished = true;
+                timedOut |= command.getResult() == CommandResult.TIMED_OUT;
             }
         }
         if (finished) {
+            result = timedOut ? CommandResult.TIMED_OUT : CommandResult.SUCCEEDED;
             endAll(false);
         }
     }
@@ -88,15 +99,26 @@ public class ParallelRaceGroup implements Command {
 
     @Override
     public void end(boolean interrupted) {
-        if (interrupted) {
+        if (interrupted && !ended) {
+            result = CommandResult.INTERRUPTED;
+            finished = true;
             endAll(true);
         }
     }
 
     private void endAll(boolean interrupted) {
-        for (Command command : commands) {
-            command.end(interrupted || !command.isFinished());
+        if (ended || completed == null) {
+            return;
         }
+        ended = true;
+        for (int i = 0; i < commands.size(); i++) {
+            commands.get(i).end(interrupted || !completed[i]);
+        }
+    }
+
+    @Override
+    public CommandResult getResult() {
+        return result;
     }
 
     @Override

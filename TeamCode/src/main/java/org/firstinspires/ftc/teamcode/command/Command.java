@@ -1,6 +1,8 @@
 package org.firstinspires.ftc.teamcode.command;
 
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 
 import org.firstinspires.ftc.teamcode.subsystem.Subsystem;
@@ -77,6 +79,19 @@ public interface Command {
      *                   false if command finished naturally
      */
     void end(boolean interrupted);
+
+    /** Completion reason. Stateful commands override this to report timeout/cancellation. */
+    default CommandResult getResult() {
+        return isFinished() ? CommandResult.SUCCEEDED : CommandResult.RUNNING;
+    }
+
+    /** Snapshot for driver-station telemetry; keys include units where applicable. */
+    default Map<String, Object> getDiagnostics() {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("command", getClass().getSimpleName());
+        values.put("result", getResult());
+        return values;
+    }
 
     /**
      * Subsystems this command needs exclusive access to.

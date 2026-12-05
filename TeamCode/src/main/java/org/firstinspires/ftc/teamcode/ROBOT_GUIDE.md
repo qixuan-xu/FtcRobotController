@@ -138,9 +138,11 @@ OpMode（INIT → ▶ START → 循环，每圈调用一次 scheduler.run()）
 
 ### 第 2 步：死轮
 
-**死轮**是不驱动、只测距离的带编码器小轮：左右两个平行轮测前进和转动，后面一个横向轮测横移。**里程计**用它们算出位姿（x、y、朝向）。
+**死轮**是不驱动、只测距离的带编码器小轮。三轮配置用左右平行轮和后横向轮定位；两轮配置用前进轮、横移轮和 Hub IMU 定位。
 
-跑 `Calib: Odometry`（这个程序**不用 IMU**，朝向全靠死轮）。屏幕上 `pod left/right/back (in)` 是三个死轮各走了多少英寸，`pose` 是 x、y 和 h（朝向，度）。按 **A** 清零。
+两轮配置下，`Calib: Odometry` 显示 forward / strafe 读数。用 `ODO_FORWARD_*`、`ODO_STRAFE_*` 设置设备名和方向，按实测调 `ODO_FORWARD_Y_OFFSET`、`ODO_STRAFE_X_OFFSET`。`My Auto` 优先使用这两个定位轮，缺轮时读取四个驱动轮编码器，朝向都来自 Hub IMU。
+
+三轮配置下跑 `Calib: Odometry`，朝向由左右轮计算。屏幕上 `pod left/right/back (in)` 是三个死轮各走了多少英寸，`pose` 是 x、y 和 h（朝向，度）。按 **A** 清零。
 
 **查方向**（手推）：
 
@@ -151,13 +153,13 @@ OpMode（INIT → ▶ START → 循环，每圈调用一次 scheduler.run()）
 | 原地逆时针转 | `h` 变大 | 前推正常但 `h` 变小：左右死轮接反了，改配置或 `ODO_LEFT_NAME` / `ODO_RIGHT_NAME`，**别**翻 `REVERSED` |
 
 **查距离**：
-- **直线**：沿卷尺推 48 英寸，`x` 应接近 48。不准就改 `ODO_WHEEL_DIAMETER`：新值 ≈ 旧值 × 实际 ÷ 显示。
+- **直线**：沿卷尺推 48 英寸，`x` 应接近 48。不准就改 `THREE_POD_WHEEL_DIAMETER`：新值 ≈ 旧值 × 实际 ÷ 显示。
 - **转一圈**：按 A，原地**逆时针**转一整圈，`h` 应回到 0° 附近（半圈时从 +180 跳到 −180 是正常的）。偏了就改 `TRACK_WIDTH`：新值 ≈ 旧值 × (360 + h) ÷ 360。
 - **原地转不漂**：原地转几圈，`x`、`y` 应一直在 0 附近。跟着画圈就调 `LATERAL_OFFSET`（后死轮到旋转中心的前后距离，前正后负）：按 A，逆时针转 90°，新值 ≈ 旧值 − y。它只在转动时起作用，纯平移漂移和它无关。
 
-`TRACK_WIDTH`、`LATERAL_OFFSET` 立刻生效；`ODO_*_REVERSED`、`ODO_WHEEL_DIAMETER`、`ODO_*_NAME` 要重新 INIT。
+`TRACK_WIDTH`、`LATERAL_OFFSET` 立刻生效；`ODO_*_REVERSED`、`THREE_POD_WHEEL_DIAMETER`、`ODO_*_NAME` 要重新 INIT。
 
-> **警告：死轮和驱动电机共用端口时**，SDK 会按那个电机的方向给编码器读数取反。`Calib: Odometry` 不设电机方向，而其它程序会按 `*_REVERSED` 设。所以如果那个电机 `*_REVERSED = true`（默认 `FL`、`RL`），这里标出的 `ODO_*_REVERSED` 要**再取反一次**。能分开接就分开接，必须共用就优先用 `FR` / `RR` 的口。
+> **警告：死轮和驱动电机共用端口时**，SDK 会按那个电机的方向给编码器读数取反。`Calib: Odometry` 不设电机方向，而其它程序会按 `*_REVERSED` 设。所以如果那个电机 `*_REVERSED = true`，这里标出的 `ODO_*_REVERSED` 要**再取反一次**。能分开接就分开接。
 
 ### 第 3 步：IMU
 
@@ -303,7 +305,7 @@ while (opModeIsActive() && scheduler.isScheduled(routine)) {
 drive.stop();
 ```
 
-- `moveToPosition(odo, x, y, 朝向, 超时)`：朝向填 `MoveToPositionCommand.KEEP_HEADING` 表示不控制转向。`moveThrough(...)` 参数一样，是途经点。
+- `moveToPosition(odo, x, y, 朝向, 超时)`：朝向填 `MoveToPositionCommand.KEEP_HEADING` 表示保持每一步开始时的朝向。`moveThrough(...)` 参数一样，是途经点。
 - 想和编辑器一样用场地坐标：把 `resetPosition()` 换成 `odo.setPosition(起点x, 起点y, Math.toRadians(起点朝向))`。
 - 一次性动作用 `new InstantCommand(() -> claw.open())`。
 
@@ -504,10 +506,12 @@ public static void register(RoutineContext context, HardwareMap hardwareMap) {
 | `FL_NAME` `FR_NAME` `RL_NAME` `RR_NAME` | `"FL"` `"FR"` `"RL"` `"RR"` | 驱动电机配置名 | 重新 INIT |
 | `ODO_LEFT_NAME` `ODO_RIGHT_NAME` `ODO_BACK_NAME` | `"odoLeft"` `"odoRight"` `"odoBack"` | 死轮配置名 | 重新 INIT |
 | `IMU_NAME` | `"imu"` | IMU 配置名 | 重新 INIT |
-| `FL/FR/RL/RR_REVERSED` | `true` `false` `true` `false` | 标定 ①：正功率向前 | 立刻 |
+| `FL/FR/RL/RR_REVERSED` | `true` `false` `false` `true` | 标定 ①：正功率向前 | 立刻 |
 | `ODO_LEFT/RIGHT/BACK_REVERSED` | `false` `true` `false` | 标定 ② | 重新 INIT |
-| `ODO_TICKS_PER_REVOLUTION` | `8192.0` | 死轮编码器每转 tick 数 | 重新 INIT |
-| `ODO_WHEEL_DIAMETER` | `1.37795` 英寸 | 死轮直径（35 mm），按实测修 | 重新 INIT |
+| `THREE_POD_TICKS_PER_REVOLUTION` | `8192.0` | 三轮配置编码器每转 tick 数 | 重新 INIT |
+| `THREE_POD_WHEEL_DIAMETER` | `1.37795` 英寸 | 三轮配置死轮直径（35 mm） | 重新 INIT |
+| `ODO_TICKS_PER_REVOLUTION` | `2000.0` | 两轮 goBILDA 编码器每转 tick 数 | 重新 INIT |
+| `ODO_WHEEL_DIAMETER` | `32.0 / 25.4` 英寸 | 两轮配置死轮直径（32 mm） | 重新 INIT |
 | `TRACK_WIDTH` | `14.2` 英寸 | 左右死轮间距；只在不用 IMU 时影响朝向（`Calib: Odometry`、Pedro） | 立刻 |
 | `LATERAL_OFFSET` | `-6.5` 英寸 | 后死轮到旋转中心的前后距离，前正后负 | 立刻 |
 | `IMU_LOGO_DIRECTION` `IMU_USB_DIRECTION` | `"UP"` `"FORWARD"` | 标定 ③：Hub 安装方向 | 重新 INIT |
@@ -585,6 +589,12 @@ telemetry 是驱动站屏幕上的文字，不用电脑也能看。`telemetry.ad
 
 ---
 
+### AprilTag
+
+将摄像头配置为 `Webcam 1`，运行 `Test: AprilTag` 查看检测结果。`Test: Aiming Subsystem` 用于测试机器人对场地标签的转向对齐和机构响应。主车手动程序是 `My TeleOp For Primary Robot`。
+
+---
+
 ## 9. Pedro Pathing（进阶，可选）
 
 [Pedro Pathing](https://pedropathing.com) 是开源路径跟随库，能沿平滑曲线跑，比我们的点到点更快。不用可以跳过这节。
@@ -610,7 +620,7 @@ telemetry 是驱动站屏幕上的文字，不用电脑也能看。`telemetry.ad
 
 | 标定结果 | 写到哪里 |
 |---|---|
-| 死轮刻度、方向、`TRACK_WIDTH`、`LATERAL_OFFSET` | `utils/Constants`（我们自己的里程计也用同一套） |
+| 死轮刻度、方向和偏移 | `utils/Constants`。Pedro 检测到三个定位轮时用 `TRACK_WIDTH`、`LATERAL_OFFSET`，两轮配置用 `ODO_FORWARD_Y_OFFSET`、`ODO_STRAFE_X_OFFSET` 和 Hub IMU。 |
 | xVelocity、yVelocity | `pedroPathing/Constants.java` 的 `driveConstants` |
 | 零功率加速度、质量、各 PIDF | `pedroPathing/Constants.java` 的 `followerConstants` |
 | 路径约束 | `pedroPathing/Constants.java` 的 `pathConstraints` |
@@ -618,9 +628,9 @@ telemetry 是驱动站屏幕上的文字，不用电脑也能看。`telemetry.ad
 <details>
 <summary>Localization 几个 Tuner 的具体换算</summary>
 
-- **Forward / Lateral Tuner**：屏幕上的 Multiplier 不能直接用（本仓库的 Tuning 起点是 (72, 72)，没减掉）。看 Distance Moved：向前推 48 英寸，实际距离 = Distance Moved − 72；向右推 48 英寸，实际距离 = 72 − Distance Moved。新 `ODO_WHEEL_DIAMETER` = 旧值 × 48 ÷ 实际距离。
-- **Turn Tuner**：原地逆时针转整一圈，看 `Total Angle`（弧度，应为 6.283）。新 `TRACK_WIDTH` = 旧值 × Total Angle ÷ 6.283，改完重新 INIT。
-- **Offsets Tuner**：先把 `LATERAL_OFFSET` 改成 0 并重新 INIT，原地转 180°，屏幕上的 strafeX 就是新的 `LATERAL_OFFSET`。
+- **Forward / Lateral Tuner**：屏幕上的 Multiplier 不能直接用（本仓库的 Tuning 起点是 (72, 72)，没减掉）。看 Distance Moved：向前推 48 英寸，实际距离 = Distance Moved − 72；向右推 48 英寸，实际距离 = 72 − Distance Moved。新轮径 = 旧值 × 48 ÷ 实际距离。两轮用 `ODO_WHEEL_DIAMETER`，三轮用 `THREE_POD_WHEEL_DIAMETER`。
+- **Turn Tuner（三轮）**：原地逆时针转整一圈，看 `Total Angle`（弧度，应为 6.283）。新 `TRACK_WIDTH` = 旧值 × Total Angle ÷ 6.283，改完重新 INIT。
+- **Offsets Tuner（三轮）**：先把 `LATERAL_OFFSET` 改成 0 并重新 INIT，原地转 180°，屏幕上的 strafeX 就是新的 `LATERAL_OFFSET`。
 - 跑测速的 Tuner 前确认 `MAX_MOTOR_POWER` = 1.0，否则测出的速度偏小。
 </details>
 

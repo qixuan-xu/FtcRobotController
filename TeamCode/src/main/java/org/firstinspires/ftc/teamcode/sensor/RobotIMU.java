@@ -23,10 +23,16 @@ public class RobotIMU {
 
     public RobotIMU(HardwareMap hardwareMap, String name) {
         imu = hardwareMap.get(IMU.class, name);
-        RevHubOrientationOnRobot orientation = new RevHubOrientationOnRobot(
+        if (!imu.initialize(new IMU.Parameters(hubOrientation()))) {
+            throw new IllegalStateException("IMU initialization failed: " + name);
+        }
+    }
+
+    /** Returns the shared Hub orientation for odometry and field-centric drive. */
+    public static RevHubOrientationOnRobot hubOrientation() {
+        return new RevHubOrientationOnRobot(
                 logoDirection(Constants.IMU_LOGO_DIRECTION),
                 usbDirection(Constants.IMU_USB_DIRECTION));
-        imu.initialize(new IMU.Parameters(orientation));
     }
 
     /** @return heading in degrees, CCW-positive, normalized to [-180, 180). */

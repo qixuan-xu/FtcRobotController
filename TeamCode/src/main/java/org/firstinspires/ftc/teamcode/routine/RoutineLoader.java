@@ -107,7 +107,8 @@ public final class RoutineLoader {
         Builder builder = new Builder(context);
         builder.waypoints.add(new double[]{startX, startY});
         List<String> descriptions = new ArrayList<>();
-        SequentialCommandGroup sequence = new SequentialCommandGroup();
+        SequentialCommandGroup sequence =
+                new SequentialCommandGroup(SequentialCommandGroup.TimeoutPolicy.CONTINUE);
         for (int i = 0; i < steps.length(); i++) {
             String path = "第 " + (i + 1) + " 步";
             JSONObject step = steps.optJSONObject(i);

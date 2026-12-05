@@ -162,7 +162,7 @@ public class RoutineAuto extends LinearOpMode {
                 telemetry.addData("用时", "%.1f s", timer.seconds());
                 telemetry.addData("正在执行", routine.currentStepDescription());
             } else {
-                telemetry.addData("完成", "用时 %.1f s", finishedAt);
+                telemetry.addData("结果", "%s，%.1f s", routine.command.getResult(), finishedAt);
             }
             telemetry.addData("位置", "x %.1f  y %.1f  朝向 %.1f°",
                     odometry.getX(), odometry.getY(), odometry.getHeadingDegrees());
