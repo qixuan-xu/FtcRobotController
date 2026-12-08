@@ -21,13 +21,14 @@ public class ShooterSubsystem implements Subsystem {
     private final DcMotorEx motor;
     private final boolean velocityMode;
     private boolean running;
+    private DcMotor.ZeroPowerBehavior zeroPowerBehavior;
 
     public ShooterSubsystem(HardwareMap hardwareMap) {
         motor = hardwareMap.get(DcMotorEx.class, Constants.SHOOTER_NAME);
         motor.setDirection(Constants.SHOOTER_REVERSED
                 ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);
-        // 停的时候让飞轮自己滑停，不硬刹：飞轮很重，急刹伤齿轮。
-        motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        // 默认 stop() 滑停（飞轮很重，急刹对齿轮冲击大）；要刹车就调 brake()。
+        setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         velocityMode = Constants.SHOOTER_USE_VELOCITY;
         motor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         motor.setMode(velocityMode
@@ -45,11 +46,26 @@ public class ShooterSubsystem implements Subsystem {
         }
     }
 
-
-
+    /** 停下并滑停（FLOAT）：飞轮自己慢慢停。 */
     public void stop() {
         running = false;
+        setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         motor.setPower(0);
+    }
+
+    /** 停下并刹车（BRAKE）：电机短接，飞轮很快停住、停稳不乱转。每圈都调也没关系。 */
+    public void brake() {
+        running = false;
+        setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        motor.setPower(0);
+    }
+
+    /** 只在真的变了才写硬件，免得每圈多发一条命令拖慢循环。 */
+    private void setZeroPowerBehavior(DcMotor.ZeroPowerBehavior behavior) {
+        if (behavior != zeroPowerBehavior) {
+            motor.setZeroPowerBehavior(behavior);
+            zeroPowerBehavior = behavior;
+        }
     }
 
     public boolean isRunning() {
