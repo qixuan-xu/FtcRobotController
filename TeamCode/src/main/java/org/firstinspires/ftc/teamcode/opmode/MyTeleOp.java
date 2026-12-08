@@ -5,6 +5,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
 import org.firstinspires.ftc.teamcode.input.Controls;
+import org.firstinspires.ftc.teamcode.input.Toggle;
 import org.firstinspires.ftc.teamcode.subsystem.DriveSubsystem;
 import org.firstinspires.ftc.teamcode.subsystem.IntakeSubsystemForPrimeRobot;
 import org.firstinspires.ftc.teamcode.subsystem.ShooterSubsystem;
@@ -30,6 +31,7 @@ public class MyTeleOp extends LinearOpMode {
             }
             telemetry.update();
             Controls controls = new Controls(gamepad1, gamepad2);
+            Toggle shooterOn = new Toggle(false); // RB 按一下切换：转 / 不转
             // ② 停在这里等你按 ▶
             waitForStart();
             if (isStopRequested()) {
@@ -53,20 +55,19 @@ public class MyTeleOp extends LinearOpMode {
                     intake.stop();
                 }
 
-                //note 回头做： Y投球
-
-                boolean shooterRequested = controls.shooter();
+                //NOTE RB 按一下开始转，再按一下停（停的时候刹车）
+                boolean shooterRequested = shooterOn.update(controls.shooterToggle());
                 if (shooterRequested) {
                     shooter.startShooter();
-                }else{
-                    shooter.stop();
+                } else {
+                    shooter.brake();
                 }
 
                 telemetry.addLine("鸡你太美");
-                telemetry.addData("Shooter Y (User 1)", shooterRequested);
-                telemetry.addData("Shooter encoder ticks/s", "%.1f", shooter.getEncoderTicksPerSecond());
+                telemetry.addData("Shooter (RB 切换)", shooterRequested ? "ON 转" : "OFF 刹车");
+                telemetry.addData("Shooter RPM", "%.0f", shooter.getRpm());
                 telemetry.addData("Shooter", shooter.isReady() ? "READY" : "NOT READY");
-                telemetry.addData("操作", "左摇杆移动，右摇杆转向，按住 A 进球，按住 B 吐球");
+                telemetry.addData("操作", "左摇杆移动，右摇杆转向，按住 A 进球，按住 B 吐球，RB 开/关发射");
                 if (vision != null) {
                     telemetry.addData("Camera", vision.getCameraState());
                     telemetry.addData("Tags found", vision.getDetections().size());

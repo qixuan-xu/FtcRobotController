@@ -21,13 +21,15 @@ public class ShooterSubsystem implements Subsystem {
     private final DcMotorEx motor;
     private final boolean velocityMode;
     private boolean running;
+    private double targetRpm = Constants.SHOOTER_TARGET_RPM;
+    private DcMotor.ZeroPowerBehavior zeroPowerBehavior;
 
     public ShooterSubsystem(HardwareMap hardwareMap) {
         motor = hardwareMap.get(DcMotorEx.class, Constants.SHOOTER_NAME);
         motor.setDirection(Constants.SHOOTER_REVERSED
                 ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);
-        // 停的时候让飞轮自己滑停，不硬刹：飞轮很重，急刹伤齿轮。
-        motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        // 默认 stop() 滑停（飞轮很重，急刹对齿轮冲击大）；要刹车就调 brake()。
+        setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         velocityMode = Constants.SHOOTER_USE_VELOCITY;
         motor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         motor.setMode(velocityMode
@@ -37,23 +39,49 @@ public class ShooterSubsystem implements Subsystem {
 
     /** 开始转。按住期间每圈都调也没关系，还能让 Dashboard 上改的转速立刻生效。 */
     public void startShooter() {
+        startShooter(Constants.SHOOTER_TARGET_RPM);
+    }
+
+    /** 按指定转速转（测试转速时用）。固定功率模式下 rpm 不起作用，仍用 SHOOTER_POWER。 */
+    public void startShooter(double rpm) {
         running = true;
+        targetRpm = rpm;
         if (velocityMode) {
-            motor.setVelocity(Constants.SHOOTER_TARGET_RPM * Constants.SHOOTER_TICKS_PER_REV / 60.0);
+            motor.setVelocity(rpm * Constants.SHOOTER_TICKS_PER_REV / 60.0);
         } else {
             motor.setPower(Constants.SHOOTER_POWER);
         }
     }
 
-
-
+    /** 停下并滑停（FLOAT）：飞轮自己慢慢停。 */
     public void stop() {
         running = false;
+        setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         motor.setPower(0);
+    }
+
+    /** 停下并刹车（BRAKE）：电机短接，飞轮很快停住、停稳不乱转。每圈都调也没关系。 */
+    public void brake() {
+        running = false;
+        setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        motor.setPower(0);
+    }
+
+    /** 只在真的变了才写硬件，免得每圈多发一条命令拖慢循环。 */
+    private void setZeroPowerBehavior(DcMotor.ZeroPowerBehavior behavior) {
+        if (behavior != zeroPowerBehavior) {
+            motor.setZeroPowerBehavior(behavior);
+            zeroPowerBehavior = behavior;
+        }
     }
 
     public boolean isRunning() {
         return running;
+    }
+
+    /** 最近一次 startShooter 用的目标转速（RPM）。 */
+    public double getTargetRpm() {
+        return targetRpm;
     }
 
     /** 当前转速（RPM）。没接编码器时恒为 0。 */
@@ -76,6 +104,6 @@ public class ShooterSubsystem implements Subsystem {
         if (!velocityMode) {
             return true;
         }
-        return Math.abs(getRpm() - Constants.SHOOTER_TARGET_RPM) <= Constants.SHOOTER_READY_TOLERANCE_RPM;
+        return Math.abs(getRpm() - targetRpm) <= Constants.SHOOTER_READY_TOLERANCE_RPM;
     }
 }
