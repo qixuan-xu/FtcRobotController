@@ -12,7 +12,7 @@ public final class Controls {
     public static Button INTAKE_OUT    = Button.B;        // 按住吐
     public static Button SLOW_MODE     = Button.LEFT_BUMPER;   // 按一下切换慢速档
     public static Button RESET_HEADING = Button.OPTIONS;
-    public static Button START_SHOOTER = Button.RIGHT_BUMPER;
+    public static Button START_SHOOTER = Button.RIGHT_BUMPER;  // 主机器人：按一下开/关；备用机器人：按住转
 
     // ===== 操作手（gamepad2）=====
     public static Button ARM_UP      = Button.DPAD_UP;    // 按住抬
@@ -54,7 +54,8 @@ public final class Controls {
     public boolean armDown() { return operator.isDown(ARM_DOWN); }
 
     //NOTE Shooter
-    public boolean shooter() { return driver.isDown(START_SHOOTER); }
+    public boolean shooter() { return driver.isDown(START_SHOOTER); }              // 按住
+    public boolean shooterToggle() { return driver.wasJustPressed(START_SHOOTER); } // 按一下切换
 
     // 爪子：按一下切换
     public boolean clawToggle() { return operator.wasJustPressed(CLAW_TOGGLE); }
