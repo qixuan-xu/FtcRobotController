@@ -5,7 +5,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 
 /** 进料滚轮：只有“转 / 反转 / 停”，不需要位置传感器和 PID。 */
 public class IntakeSubsystem implements Subsystem {
-    public static final double INTAKE_POWER = 0.3;
+    public static final double INTAKE_POWER = 0.1;
     private final DcMotor motor;
 
     public IntakeSubsystem(HardwareMap hardwareMap) {

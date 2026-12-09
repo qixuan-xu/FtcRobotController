@@ -1,6 +1,7 @@
 import {
-  clamp, DEFAULT_TIMEOUT, FIELD_SIZE, javaRoutine, localPose,
-  MAX_TIMEOUT, MAX_WAIT, readRoute, round, routeLength, wrapHeading,
+  arcPoint, clamp, DEFAULT_ARC_SPEED, DEFAULT_ARC_SWEEP, DEFAULT_TIMEOUT, FIELD_SIZE,
+  javaRoutine, localPose, MAX_ARC_SPEED, MAX_TIMEOUT, MAX_WAIT, MIN_ARC_SPEED,
+  normalizeSweep, readRoute, round, routeSegments, sweepForLength, wrapHeading,
 } from "./route.mjs";
 
 const $ = id => document.getElementById(id);
@@ -15,7 +16,10 @@ const fields = {
   heading: $("point-heading"),
   timeout: $("point-timeout"),
   wait: $("point-wait"),
+  arcSweep: $("arc-sweep"),
+  arcSpeed: $("arc-speed"),
 };
+const arcLengthInput = $("arc-length");
 const storageKey = "ftc-auto-lab.biobuzz.v1";
 const demo = [
   { x: 12, y: 30, heading: 90 },
@@ -24,6 +28,7 @@ const demo = [
 ];
 
 let points = structuredClone(demo);
+let segments = [];
 let selected = 0;
 let movingStart = false;
 let gesture = null;
@@ -105,19 +110,27 @@ function renderPointList() {
     const button = pointList.children[index].firstElementChild;
     if (index === selected) button.setAttribute("aria-current", "step");
     else button.removeAttribute("aria-current");
-    button.lastElementChild.textContent = `${point.x.toFixed(1)}, ${point.y.toFixed(1)} · ${point.heading}°`;
+    const kind = point.mode === "arc" ? "圆弧 · " : "";
+    button.lastElementChild.textContent = `${kind}${point.x.toFixed(1)}, ${point.y.toFixed(1)} · ${point.heading}°`;
   });
 }
 
 function render() {
   const active = points[selected];
   const relative = localPose(points[0], active);
+  segments = routeSegments(points);
+  const invalidArc = segments.findIndex(segment => segment.length === undefined);
+  const length = segments.reduce((total, segment) => total + (segment.length ?? 0), 0);
+  const summary = invalidArc < 0 ? `${length.toFixed(1)} in` : `途经点 ${invalidArc + 1} 的圆弧端点重合`;
   $("point-title").textContent = pointName(selected);
   $("local-pose").textContent = `Java (${relative.x}, ${relative.y}, ${relative.heading}°)`;
-  $("route-summary").textContent = `${points.length - 1} 个途经点 · ${routeLength(points).toFixed(1)} in`;
+  $("route-summary").textContent = `${points.length - 1} 个途经点 · ${summary}`;
   renderPointList();
   for (const [key, input] of Object.entries(fields)) input.value = active[key] ?? "";
   $("waypoint-options").hidden = selected === 0;
+  $("move-mode").value = active.mode ?? "line";
+  $("arc-options").hidden = active.mode !== "arc";
+  renderArcSettings(segments[selected - 1]);
   $("up").disabled = selected <= 1;
   $("down").disabled = selected >= points.length - 1;
   $("undo").disabled = !history.length;
@@ -127,14 +140,33 @@ function render() {
     ? "点击地图，把起点放到机器人车身中心。"
     : "点空地添加途经点。拖动圆点调整位置。";
 
-  const output = javaRoutine(points);
+  const output = javaRoutine(points, segments);
   if (code.value !== output) {
     code.value = output;
     copyStatus.hidden = true;
   }
-  code.placeholder = "添加至少一个途经点以生成 Java。";
+  code.placeholder = invalidArc < 0 ? "添加至少一个途经点以生成 Java。" : "把圆弧的起点和终点移开以生成 Java。";
+  $("arc-export-help").hidden = !segments.some(segment => segment.arc);
   $("copy").disabled = !output;
   draw();
+}
+
+function renderArcSettings(segment) {
+  const arc = segment?.arc;
+  const summary = $("arc-summary");
+  arcLengthInput.value = arc ? arc.length.toFixed(2) : "";
+  arcLengthInput.disabled = !arc;
+  if (!arc) {
+    summary.textContent = "将这个点和上一点放在不同位置。";
+    summary.toggleAttribute("data-warning", true);
+    return;
+  }
+  const { arcSpeed, timeout } = segment.end;
+  const minimumTime = arc.length / arcSpeed;
+  const tooShort = timeout > 0 && timeout / 1000 <= minimumTime;
+  summary.toggleAttribute("data-warning", tooShort);
+  summary.textContent = `半径 ${arc.radius.toFixed(1)} in · 按目标速度至少 ${minimumTime.toFixed(1)} s`
+    + (tooShort ? " · 请延长超时" : "");
 }
 
 function updatePoint(index, position) {
@@ -159,6 +191,8 @@ const normalizeInput = {
   heading: value => round(wrapHeading(round(value))),
   timeout: value => Math.round(clamp(value, 0, MAX_TIMEOUT)),
   wait: value => round(clamp(value, 0, MAX_WAIT), 2),
+  arcSweep: normalizeSweep,
+  arcSpeed: value => round(clamp(value, MIN_ARC_SPEED, MAX_ARC_SPEED)),
 };
 for (const [key, input] of Object.entries(fields)) {
   input.addEventListener("change", () => {
@@ -169,6 +203,27 @@ for (const [key, input] of Object.entries(fields)) {
     if (event.key === "Enter") input.blur();
   });
 }
+
+$("move-mode").addEventListener("change", event => {
+  const active = points[selected];
+  updatePoint(selected, {
+    mode: event.target.value,
+    arcSweep: active.arcSweep ?? DEFAULT_ARC_SWEEP,
+    arcSpeed: active.arcSpeed ?? DEFAULT_ARC_SPEED,
+  });
+});
+
+arcLengthInput.addEventListener("change", () => {
+  const value = arcLengthInput.valueAsNumber;
+  const segment = segments[selected - 1];
+  if (segment?.arc && Number.isFinite(value)) {
+    updatePoint(selected, { arcSweep: sweepForLength(segment.start, segment.end, value) });
+  }
+  renderArcSettings(segments[selected - 1]);
+});
+arcLengthInput.addEventListener("keydown", event => {
+  if (event.key === "Enter") arcLengthInput.blur();
+});
 
 $("place-start").addEventListener("click", () => {
   selected = 0;
@@ -311,20 +366,58 @@ function draw() {
 
   context.lineCap = "round";
   context.lineJoin = "round";
-  context.beginPath();
-  context.moveTo(pixels[0].x, pixels[0].y);
-  for (const pixel of pixels.slice(1)) context.lineTo(pixel.x, pixel.y);
-  context.strokeStyle = "#242012";
-  context.lineWidth = 6;
-  context.stroke();
-  context.strokeStyle = "#f6d25f";
-  context.lineWidth = 3;
-  context.stroke();
+  segments.forEach(({ arc }, index) => {
+    context.beginPath();
+    if (arc) {
+      const center = pixelPosition(arc, size);
+      const startAngle = -arc.startAngle;
+      context.arc(center.x, center.y, arc.radius * size / FIELD_SIZE,
+        startAngle, startAngle - arc.sweep, arc.sweep > 0);
+    } else {
+      context.moveTo(pixels[index].x, pixels[index].y);
+      context.lineTo(pixels[index + 1].x, pixels[index + 1].y);
+    }
+    context.strokeStyle = "#242012";
+    context.lineWidth = 6;
+    context.stroke();
+    context.strokeStyle = arc ? "#a3ddd4" : "#f6d25f";
+    context.lineWidth = 3;
+    context.stroke();
+  });
+
+  const selectedSegment = segments[selected - 1];
+  if (selectedSegment?.arc) drawArcHeading(selectedSegment, size);
 
   for (let index = 0; index < pixels.length; index++) {
     if (index !== selected) drawMarker(pixels[index], index);
   }
   drawMarker(pixels[selected], selected);
+}
+
+function drawArcHeading({ arc, start, end }, size) {
+  const middle = pixelPosition(arcPoint(arc, 0.5), size);
+  const delta = wrapHeading(end.heading - start.heading);
+  const heading = start.heading + (delta === -180 ? 180 : delta) / 2;
+  drawHeading(middle, heading, "#b9fff1", 0);
+}
+
+function drawHeading(pixel, heading, color, from) {
+  context.save();
+  context.translate(pixel.x, pixel.y);
+  context.rotate(-heading * Math.PI / 180);
+  context.beginPath();
+  context.moveTo(from, 0);
+  context.lineTo(28, 0);
+  context.lineTo(22, 5);
+  context.moveTo(28, 0);
+  context.lineTo(22, -5);
+  context.strokeStyle = "#242012";
+  context.lineWidth = 6;
+  context.stroke();
+  context.strokeStyle = color;
+  context.lineWidth = 2.5;
+  context.stroke();
+  context.restore();
 }
 
 function drawMarker(pixel, index) {
@@ -333,22 +426,7 @@ function drawMarker(pixel, index) {
   const gold = "#f6d25f";
   const dark = "#242012";
 
-  context.save();
-  context.translate(pixel.x, pixel.y);
-  context.rotate(-point.heading * Math.PI / 180);
-  context.beginPath();
-  context.moveTo(9, 0);
-  context.lineTo(28, 0);
-  context.lineTo(22, 5);
-  context.moveTo(28, 0);
-  context.lineTo(22, -5);
-  context.strokeStyle = dark;
-  context.lineWidth = 6;
-  context.stroke();
-  context.strokeStyle = active ? "#fff4bc" : gold;
-  context.lineWidth = 2.5;
-  context.stroke();
-  context.restore();
+  drawHeading(pixel, point.heading, active ? "#fff4bc" : gold, 9);
 
   context.beginPath();
   context.arc(pixel.x, pixel.y, active ? 12 : 10.5, 0, 2 * Math.PI);

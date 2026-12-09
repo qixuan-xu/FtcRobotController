@@ -5,9 +5,11 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
 import org.firstinspires.ftc.teamcode.input.Controls;
+import org.firstinspires.ftc.teamcode.subsystem.BackupServoSubsystem;
 import org.firstinspires.ftc.teamcode.subsystem.DriveSubsystem;
 import org.firstinspires.ftc.teamcode.subsystem.IntakeSubsystem;
 import org.firstinspires.ftc.teamcode.subsystem.ShooterSubsystem;
+import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.utils.LoopDiagnostics;
 import org.firstinspires.ftc.teamcode.vision.AprilTagVision;
 
@@ -19,6 +21,7 @@ public class MyTeleOpBackupRobot extends LinearOpMode {
         DriveSubsystem drive = new DriveSubsystem(hardwareMap);
         IntakeSubsystem intake = new IntakeSubsystem(hardwareMap);
         ShooterSubsystem shooter = new ShooterSubsystem(hardwareMap);
+        BackupServoSubsystem servo = new BackupServoSubsystem(hardwareMap);
         String webcamName = AprilTagVision.DEFAULT_WEBCAM_NAME;
         AprilTagVision vision = hardwareMap.tryGet(WebcamName.class, webcamName) == null
                 ? null : new AprilTagVision(hardwareMap, webcamName);
@@ -28,6 +31,9 @@ public class MyTeleOpBackupRobot extends LinearOpMode {
             if (vision == null) {
                 telemetry.addData("Camera", "未配置 %s，AprilTag 已停用", webcamName);
             }
+            if (!servo.isConnected()) {
+                telemetry.addData("Servo", "未配置 %s，舵机已停用", Constants.BACKUP_SERVO_NAME);
+            }
             telemetry.update();
             Controls controls = new Controls(gamepad1, gamepad2);
             // ② 停在这里等你按 ▶
@@ -35,6 +41,7 @@ public class MyTeleOpBackupRobot extends LinearOpMode {
             if (isStopRequested()) {
                 return;
             }
+            servo.rest();   // 开场先到收起位（INIT 阶段不动舵机）
 
             // ③ 主循环：一直跑到你按停止
             while (opModeIsActive()) {
@@ -62,11 +69,21 @@ public class MyTeleOpBackupRobot extends LinearOpMode {
                     shooter.stop();
                 }
 
+                //NOTE A 切换舵机 收起/展开
+                if (controls.servoToggle()) {
+                    servo.toggle();
+                }
+                servo.periodic();   // 每圈重发一次，Dashboard 上改的位置立刻生效
+
                 telemetry.addLine("鸡你太美");
                 telemetry.addData("Shooter Y (User 1)", shooterRequested);
                 telemetry.addData("Shooter encoder ticks/s", "%.1f", shooter.getEncoderTicksPerSecond());
                 telemetry.addData("Shooter", shooter.isReady() ? "READY" : "NOT READY");
-                telemetry.addData("操作", "左摇杆移动，右摇杆转向，按住 A 进球，按住 B 吐球");
+                if (servo.isConnected()) {
+                    telemetry.addData("Servo (A)", "%s  %.3f",
+                            servo.isActive() ? "展开" : "收起", servo.getTargetPosition());
+                }
+                telemetry.addData("操作", "左摇杆移动，右摇杆转向，按住 Y 进球，按住 B 吐球，RB 投球，A 切换舵机");
                 if (vision != null) {
                     telemetry.addData("Camera", vision.getCameraState());
                     telemetry.addData("Tags found", vision.getDetections().size());

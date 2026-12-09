@@ -20,7 +20,12 @@ import org.firstinspires.ftc.teamcode.utils.MathUtils;
  * <p>边转边用十字键调目标转速，看实际转速跟不跟得上、送球打出去远不远，找到最合适的数，
  * 再填到 {@code Constants.SHOOTER_TARGET_RPM}。这里调的数<b>只在这个 OpMode 里有效</b>，不会改 Constants。
  *
- * <p>按键 (gamepad1)：
+ * <p><b>按 ▶ 之前（INIT 阶段）：量 ticks/圈。</b>电机不通电，可以用手自由转。在飞轮上做个记号，
+ * 按 X 清零，用手把<b>飞轮</b>慢慢转整一圈回到记号，屏幕上的 ticks 就是
+ * {@code Constants.SHOOTER_TICKS_PER_REV}（电机减速箱和外部齿轮/皮带都已经算进去了）。
+ * 转 5 圈再除以 5 更准。
+ *
+ * <p>按 ▶ 之后，按键 (gamepad1)：
  * <ul>
  *   <li>RB：开 / 关飞轮（关的时候刹车），和主机器人 TeleOp 一样</li>
  *   <li>十字键 上/下：±10 RPM（微调）；右/左：±100 RPM（粗调）。转着的时候改，马上生效</li>
@@ -45,17 +50,35 @@ public class ShooterSpeedTest extends LinearOpMode {
         LoopDiagnostics loop = new LoopDiagnostics();
         double targetRpm = Constants.SHOOTER_TARGET_RPM;
         try {
-            telemetry.addData("起始目标转速", "%.0f RPM（来自 Constants）", targetRpm);
-            if (!Constants.SHOOTER_USE_VELOCITY) {
-                telemetry.addLine("⚠ SHOOTER_USE_VELOCITY = false：固定功率模式，调转速不起作用");
-            }
-            if (intake == null) {
-                telemetry.addLine("没找到进料电机 intakeMotor1/2，只测飞轮，不能送球");
-            }
-            telemetry.addLine("按 ▶ START 开始，再按 RB 让飞轮转起来");
-            telemetry.update();
+            // INIT 阶段：松开电机，用手转飞轮量 ticks/圈
+            shooter.releaseForHandTurning();
+            int zero = shooter.getEncoderPosition();
+            while (opModeInInit()) {
+                pad.readButtons();
+                if (pad.wasJustPressed(Button.X)) {
+                    zero = shooter.getEncoderPosition();
+                }
+                int ticks = shooter.getEncoderPosition() - zero;
 
-            waitForStart();
+                telemetry.addLine("【量 ticks/圈】电机没通电，可以用手转");
+                telemetry.addLine("飞轮上做个记号 → 按 X 清零 → 用手把飞轮转整一圈回到记号");
+                telemetry.addData("ticks（从清零算起）", "%d", ticks);
+                telemetry.addData("按现在的 Constants 算", "%.2f 圈（SHOOTER_TICKS_PER_REV = %d）",
+                        Math.abs(ticks) / (double) Constants.SHOOTER_TICKS_PER_REV,
+                        Constants.SHOOTER_TICKS_PER_REV);
+                telemetry.addLine("转一圈显示 1.00 圈 = Constants 对了；不对就把上面的 ticks 填进去");
+                telemetry.addLine("（转 5 圈再除以 5 更准，正负号不用管）");
+                telemetry.addLine();
+                telemetry.addData("起始目标转速", "%.0f RPM（来自 Constants）", targetRpm);
+                if (!Constants.SHOOTER_USE_VELOCITY) {
+                    telemetry.addLine("⚠ SHOOTER_USE_VELOCITY = false：固定功率模式，调转速不起作用");
+                }
+                if (intake == null) {
+                    telemetry.addLine("没找到进料电机 intakeMotor1/2，只测飞轮，不能送球");
+                }
+                telemetry.addLine("量完按 ▶ START 开始测转速，再按 RB 让飞轮转起来");
+                telemetry.update();
+            }
             if (isStopRequested()) {
                 return;
             }

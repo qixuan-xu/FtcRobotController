@@ -23,6 +23,7 @@ public class ShooterSubsystem implements Subsystem {
     private boolean running;
     private double targetRpm = Constants.SHOOTER_TARGET_RPM;
     private DcMotor.ZeroPowerBehavior zeroPowerBehavior;
+    private boolean handTurning;
 
     public ShooterSubsystem(HardwareMap hardwareMap) {
         motor = hardwareMap.get(DcMotorEx.class, Constants.SHOOTER_NAME);
@@ -46,6 +47,12 @@ public class ShooterSubsystem implements Subsystem {
     public void startShooter(double rpm) {
         running = true;
         targetRpm = rpm;
+        if (handTurning) {
+            handTurning = false;
+            if (velocityMode) {
+                motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            }
+        }
         if (velocityMode) {
             motor.setVelocity(rpm * Constants.SHOOTER_TICKS_PER_REV / 60.0);
         } else {
@@ -65,6 +72,23 @@ public class ShooterSubsystem implements Subsystem {
         running = false;
         setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         motor.setPower(0);
+    }
+
+    /**
+     * 关掉转速闭环、松开电机（FLOAT），飞轮可以用手自由转，编码器照样计数（量 ticks/圈 用）。
+     * 下次 startShooter 会自动恢复转速闭环。
+     */
+    public void releaseForHandTurning() {
+        running = false;
+        setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        handTurning = true;
+        motor.setPower(0);
+    }
+
+    /** 编码器累计计数（ticks），开机时清零。 */
+    public int getEncoderPosition() {
+        return motor.getCurrentPosition();
     }
 
     /** 只在真的变了才写硬件，免得每圈多发一条命令拖慢循环。 */

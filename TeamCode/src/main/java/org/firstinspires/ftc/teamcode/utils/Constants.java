@@ -33,13 +33,20 @@ public final class Constants {
 
     // ========== Shooter ==============
     // 所有shooter 需要的参数 详细见subsystem/ShooterSubsystem.java
-    public static final int SHOOTER_TICKS_PER_REV = 1500; // goBILDA 5201 输出轴
-    public static int SHOOTER_TARGET_RPM = 96; // 默认 2400 ticks/s
-    public static final String SHOOTER_NAME = "ShooterMotor"; //TODO 记得改
+    public static final int SHOOTER_TICKS_PER_REV = 28; // goBILDA 5201 输出轴
+    public static int SHOOTER_TARGET_RPM = 2850; // 默认 2400 ticks/s
+    public static final String SHOOTER_NAME = "ShooterMotor"; //NOTE 已完成
     public static final boolean SHOOTER_REVERSED = false;
     public static final boolean SHOOTER_USE_VELOCITY = true;
     public static final double SHOOTER_READY_TOLERANCE_RPM = 5; //Note 如果现在和目标转速的差小于这个数就代表准备完成
     public static final double SHOOTER_POWER = 0.8; //note 用不着 因为Shooter_use_velocity = ture
+
+    // ========== Backup Robot Servo (备用机舵机) ==========
+    // 详细见 subsystem/BackupServoSubsystem.java。先跑 "Test: Servo" 找到两个位置的数字再填这里，
+    // 也可以在 Dashboard 上边看边调。
+    public static String BACKUP_SERVO_NAME = "backupServo";   //TODO [必调] 和 Robot Controller 配置里的名字完全一致
+    public static double BACKUP_SERVO_REST_POS = 0.4;         //TODO [必调] 收起位：按 START 后先到这里
+    public static double BACKUP_SERVO_ACTIVE_POS = 0.6;       //TODO [必调] 展开位：按一下 A 到这里，再按一下回收起位
 
     // ========== Aiming Subsystem (瞄准/对准子系统) ==========
     public static String AIM_SERVO_NAME = "aimServo";             // [必调] 瞄准/发射俯仰角控制舵机设备名
@@ -55,7 +62,7 @@ public final class Constants {
     public static double AIM_HEADING_TOLERANCE_DEG = 1.5;        // 允许的对准容差(度)
 
     // 默认瞄准目标 AprilTag ID
-    public static int AIM_TARGET_TAG_ID = 5;
+    public static int AIM_TARGET_TAG_ID = 33;
 
     // 距离 - 自动俯仰角/发射转速拟合系数 (自动根据目标距离 range 计算)
     public static boolean AIM_AUTO_PITCH_ENABLED = true;         // 是否默认开启自动俯仰角调整

@@ -64,6 +64,21 @@
             </div>
             <p class="coordinates-tip">0° 朝右，90° 朝上。以车身中心定位。</p>
             <div id="waypoint-options" hidden>
+              <div class="input-grid move-settings">
+                <label>从上一点出发<select id="move-mode">
+                  <option value="line">点到点</option>
+                  <option value="arc">圆弧</option>
+                </select></label>
+              </div>
+              <div id="arc-options" hidden>
+                <div class="input-grid">
+                  <label>弧线转角 <span>°</span><input type="number" id="arc-sweep" min="-350" max="350" step="0.001" inputmode="decimal"></label>
+                  <label>弧长 <span>in</span><input type="number" id="arc-length" min="0.1" step="0.01" inputmode="decimal"></label>
+                  <label>目标速度 <span>in/s</span><input type="number" id="arc-speed" min="0.1" max="60" step="0.1" inputmode="decimal"></label>
+                </div>
+                <p class="coordinates-tip">正转角向左绕，负转角向右绕。车头沿弧线逐步转到设定朝向。</p>
+                <p class="coordinates-tip" id="arc-summary" role="status"></p>
+              </div>
               <div class="input-grid extra-inputs">
                 <label>移动超时 <span>ms</span><input type="number" id="point-timeout" min="0" max="2147483647" step="1" inputmode="numeric"></label>
                 <label>到点后等待 <span>s</span><input type="number" id="point-wait" min="0" max="2147483647" step="0.01" inputmode="decimal"></label>
@@ -85,6 +100,7 @@
           <textarea readonly id="code" rows="8" spellcheck="false" aria-describedby="export-help"></textarea>
           <div class="export-footer">
             <p id="export-help">替换 <code>Command routine = ...;</code> 整段。坐标和航向以起点为零。</p>
+            <p id="arc-export-help" hidden>圆弧使用新版 <code>Move.moveArcWithLoopOdometry</code>。</p>
             <p id="copy-status" role="status" hidden></p>
           </div>
         </section>

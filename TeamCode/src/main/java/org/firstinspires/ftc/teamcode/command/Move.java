@@ -80,4 +80,17 @@ public class Move {
         return new MoveToPositionCommand(drive, odometry, targetX, targetY, targetHeading, timeoutMs)
                 .passThrough(Constants.PASS_RADIUS);
     }
+
+    /**
+     * Tracks a circular arc using the pose sampled by the OpMode. Positions are inches in the
+     * odometry frame. Positive sweep curves left, negative sweep curves right. Robot heading
+     * interpolates independently to the target in degrees as the robot travels the arc.
+     * The cruise speed is an upper target in inches per second. Zero timeout disables the timer.
+     */
+    public MoveArcCommand moveArcWithLoopOdometry(Odometry odometry, double startX, double startY,
+                                                 double endX, double endY, double sweepDegrees,
+                                                 double targetHeading, double cruiseSpeed, long timeoutMs) {
+        return new MoveArcCommand(drive, odometry, startX, startY, endX, endY, sweepDegrees,
+                targetHeading, cruiseSpeed, timeoutMs, System::nanoTime);
+    }
 }
