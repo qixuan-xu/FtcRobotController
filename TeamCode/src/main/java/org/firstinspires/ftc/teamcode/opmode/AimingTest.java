@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.opmode;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
@@ -28,7 +29,11 @@ import java.util.List;
  *   <li><b>按 Gamepad1 D-Pad 左</b>：恢复默认目标 ID。</li>
  *   <li><b>按 Gamepad1 B 键</b>：开启/关闭飞轮电机进行对准发射测试。</li>
  * </ul>
+ *
+ * <p><b>已合并</b>进 {@link AimShooterTuningTest}（"Test: Aim + Shooter Tuning"），那边瞄准改用舵机、
+ * 不再动底盘。这个旧的底盘瞄准版本先用 {@code @Disabled} 从 Driver Station 列表里藏起来，确认不要了可以直接删。
  */
+@Disabled
 @TeleOp(name = "Test: Aiming Subsystem", group = "Test")
 public class AimingTest extends LinearOpMode {
     private static final int DEFAULT_TARGET_TAG_ID = 33;

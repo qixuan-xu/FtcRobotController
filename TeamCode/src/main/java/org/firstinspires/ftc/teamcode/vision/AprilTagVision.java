@@ -44,6 +44,22 @@ public final class AprilTagVision implements AutoCloseable {
         portal = VisionPortal.easyCreateWithDefaults(webcam, processor);
     }
 
+    /**
+     * 瞄准单张标签用的标签库：把 BIOBUZZ 的 30–45 登记成单张标签（边长 3.25 英寸），
+     * 否则它们会被当成 4 个标签组，按 ID 找不到。瞄准篮子口（标签组）就直接用游戏标签库，别用这个。
+     */
+    public static AprilTagLibrary individualTagLibrary(AprilTagLibrary gameTags) {
+        AprilTagLibrary.Builder library = new AprilTagLibrary.Builder().addTags(gameTags);
+        for (int id = 30; id <= 45; id++) {
+            library.addTag(id, "Tag " + id, 3.25, DistanceUnit.INCH);
+        }
+
+        // SDK 示例标签组的两张标签边长都是 3 英寸。
+        return library.addTag(581, "Tag 581", 3.0, DistanceUnit.INCH)
+                .addTag(582, "Tag 582", 3.0, DistanceUnit.INCH)
+                .build();
+    }
+
     public VisionPortal.CameraState getCameraState() {
         return portal.getCameraState();
     }

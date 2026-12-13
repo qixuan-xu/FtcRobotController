@@ -5,7 +5,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
 import org.firstinspires.ftc.teamcode.input.Controls;
-import org.firstinspires.ftc.teamcode.subsystem.BackupServoSubsystem;
+import org.firstinspires.ftc.teamcode.subsystem.ServoSubsystem;
 import org.firstinspires.ftc.teamcode.subsystem.DriveSubsystem;
 import org.firstinspires.ftc.teamcode.subsystem.IntakeSubsystem;
 import org.firstinspires.ftc.teamcode.subsystem.ShooterSubsystem;
@@ -21,7 +21,7 @@ public class MyTeleOpBackupRobot extends LinearOpMode {
         DriveSubsystem drive = new DriveSubsystem(hardwareMap);
         IntakeSubsystem intake = new IntakeSubsystem(hardwareMap);
         ShooterSubsystem shooter = new ShooterSubsystem(hardwareMap);
-        BackupServoSubsystem servo = new BackupServoSubsystem(hardwareMap);
+        ServoSubsystem servo = new ServoSubsystem(hardwareMap);
         String webcamName = AprilTagVision.DEFAULT_WEBCAM_NAME;
         AprilTagVision vision = hardwareMap.tryGet(WebcamName.class, webcamName) == null
                 ? null : new AprilTagVision(hardwareMap, webcamName);

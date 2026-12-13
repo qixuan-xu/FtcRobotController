@@ -6,12 +6,28 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
 import org.firstinspires.ftc.teamcode.input.Controls;
 import org.firstinspires.ftc.teamcode.input.Toggle;
+import org.firstinspires.ftc.teamcode.subsystem.AimFallbackPolicy;
+import org.firstinspires.ftc.teamcode.subsystem.AimingSubsystem;
+import org.firstinspires.ftc.teamcode.subsystem.BasketSelector;
 import org.firstinspires.ftc.teamcode.subsystem.DriveSubsystem;
 import org.firstinspires.ftc.teamcode.subsystem.IntakeSubsystemForPrimeRobot;
 import org.firstinspires.ftc.teamcode.subsystem.ShooterSubsystem;
+import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.utils.LoopDiagnostics;
 import org.firstinspires.ftc.teamcode.vision.AprilTagVision;
+import org.firstinspires.ftc.vision.apriltag.AprilTagGameDatabase;
+import org.firstinspires.ftc.vision.apriltag.AprilTagLibrary;
 
+/**
+ * 主机器人 TeleOp：开车、进料、飞轮，加上自动瞄准。
+ *
+ * <p><b>瞄准（gamepad1）：</b>按住左扳机，舵机带着摄像头自动对准自己联盟的篮子口；松开就停。
+ * 不按左扳机时，十字键 左 / 右 手动把舵机往左 / 往右转（先转到篮子附近，自动对准才找得到）。
+ * 按 ▶ 之前（INIT）十字键 左 = 红队，右 = 蓝队，默认听 {@code Constants.AIM_ALLIANCE}。
+ * 没接摄像头就没有瞄准；没接瞄准舵机只看数据，舵机不动。调参请用 "Test: Aim + Shooter Tuning"。
+ *
+ * <p>程序不会自己发射：屏幕上显示 READY TO SHOOT 之后，还是由司机按 Y / X 送球。
+ */
 @TeleOp(name = "My TeleOp For Primary Robot", group = "Template")
 public class MyTeleOp extends LinearOpMode {
     @Override
@@ -21,19 +37,61 @@ public class MyTeleOp extends LinearOpMode {
         IntakeSubsystemForPrimeRobot intake = new IntakeSubsystemForPrimeRobot(hardwareMap);
         ShooterSubsystem shooter = new ShooterSubsystem(hardwareMap);
         String webcamName = AprilTagVision.DEFAULT_WEBCAM_NAME;
+        // 瞄准篮子口要用带标签组的库；瞄准单张标签才把 30–45 登记成单张标签
+        AprilTagLibrary gameTags = AprilTagGameDatabase.getCurrentGameTagLibrary();
+        AprilTagLibrary tagLibrary = Constants.AIM_AT_BASKET ? gameTags : AprilTagVision.individualTagLibrary(gameTags);
         AprilTagVision vision = hardwareMap.tryGet(WebcamName.class, webcamName) == null
-                ? null : new AprilTagVision(hardwareMap, webcamName);
+                ? null : new AprilTagVision(hardwareMap, webcamName, tagLibrary);
+        // 瞄准：有摄像头才有。瞄准舵机没配置也能建，只是不转。
+        AimingSubsystem aiming = vision == null ? null : new AimingSubsystem(hardwareMap, vision);
+        boolean allianceBlue = "BLUE".equalsIgnoreCase(Constants.AIM_ALLIANCE);
         LoopDiagnostics loop = new LoopDiagnostics();
         try {
-            telemetry.addLine("准备好了，按 ▶ START");
-            if (vision == null) {
-                telemetry.addData("Camera", "未配置 %s，AprilTag 已停用", webcamName);
+            if (aiming != null) {
+                aiming.setAutoPitchEnabled(false); // 连续旋转舵机：位置是转速，别让自动俯仰把它当角度发
+                aiming.stopServo();                // 先发停止位置，免得开机就转
+                applyAimTarget(aiming, allianceBlue);
             }
-            telemetry.update();
             Controls controls = new Controls(gamepad1, gamepad2);
             Toggle shooterOn = new Toggle(false); // RB 按一下切换：转 / 不转
-            // ② 停在这里等你按 ▶
-            waitForStart();
+            Toggle intake1On = new Toggle(false); // Y 按一下切换 intakeMotor1
+
+            // ② INIT：等你按 ▶，期间可以选阵营、看摄像头有没有看到篮子
+            while (opModeInInit()) {
+                controls.update();
+                boolean allianceChanged = false;
+                if (controls.allianceRed()) {
+                    allianceBlue = false;
+                    allianceChanged = true;
+                }
+                if (controls.allianceBlue()) {
+                    allianceBlue = true;
+                    allianceChanged = true;
+                }
+                if (aiming != null) {
+                    if (allianceChanged) {
+                        applyAimTarget(aiming, allianceBlue);
+                    }
+                    aiming.periodic(); // 只刷新视觉：对准没打开、自动俯仰也关了，舵机不会动
+                }
+
+                telemetry.addLine("准备好了，按 ▶ START");
+                if (vision == null) {
+                    telemetry.addData("Camera", "未配置 %s，AprilTag 和自动瞄准已停用", webcamName);
+                } else {
+                    telemetry.addData("阵营（十字键 左 = 红，右 = 蓝）", allianceBlue ? "蓝队" : "红队");
+                    telemetry.addData("Camera", vision.getCameraState());
+                    telemetry.addData("瞄准舵机", aiming.hasServo()
+                            ? Constants.AIM_SERVO_NAME + " OK" : "⚠ 没找到 " + Constants.AIM_SERVO_NAME + "，只能看数据");
+                    if (aiming.isClusterMode() && aiming.hasTarget()) {
+                        telemetry.addData("看到篮子", "%s（比摄像头高 %+.1f in）",
+                                aiming.getActiveClusterName(), aiming.getActiveClusterHeightInches());
+                    } else {
+                        telemetry.addData("看到篮子", aiming.hasTarget() ? "有" : "没有");
+                    }
+                }
+                telemetry.update();
+            }
             if (isStopRequested()) {
                 return;
             }
@@ -46,13 +104,13 @@ public class MyTeleOp extends LinearOpMode {
                 drive.drive(controls.forward(), controls.strafe(), controls.turn());
 
 
-                //NOTE A进球，B吐球
-                if (controls.intakeIn()) {
-                    intake.intake();
-                } else if (controls.intakeOut()) {
+                //NOTE Y 开关进料电机 1；按住 X 转进料电机 2；按住 B 两个一起吐球
+                boolean intake1Requested = intake1On.update(controls.intake1Toggle());
+                boolean intake2Requested = controls.intake2Run();
+                if (controls.intakeOut()) {
                     intake.outtake();
-                }else{
-                    intake.stop();
+                } else {
+                    intake.intake(intake1Requested, intake2Requested);
                 }
 
                 //NOTE RB 按一下开始转，再按一下停（停的时候刹车）
@@ -63,19 +121,43 @@ public class MyTeleOp extends LinearOpMode {
                     shooter.brake();
                 }
 
+                //NOTE 按住左扳机：舵机自动对准；不按：十字键左 / 右手动转，都不按就停
+                boolean aimHeld = false;
+                int manualTurn = 0;
+                if (aiming != null) {
+                    aimHeld = controls.aimHeld();
+                    manualTurn = controls.aimManualTurn();
+                    aiming.setServoAimActive(aimHeld);
+                    if (!aimHeld) {
+                        aiming.driveServo(manualTurn * Constants.AIM_MANUAL_POWER);
+                    }
+                    aiming.periodic();
+                }
+
                 telemetry.addLine("鸡你太美");
                 telemetry.addData("Shooter (RB 切换)", shooterRequested ? "ON 转" : "OFF 刹车");
                 telemetry.addData("Shooter RPM", "%.0f", shooter.getRpm());
                 telemetry.addData("Shooter", shooter.isReady() ? "READY" : "NOT READY");
-                telemetry.addData("操作", "左摇杆移动，右摇杆转向，按住 A 进球，按住 B 吐球，RB 开/关发射");
+                telemetry.addData("intakeMotor1 (Y 切换)", intake1Requested ? "ON" : "OFF");
+                telemetry.addData("intakeMotor2 (按住 X)", intake2Requested ? "ON" : "OFF");
+                telemetry.addData("intakeMotor2 RPM", "%.0f", intake.getMotor2Rpm());
+                telemetry.addData("操作", "左摇杆移动，右摇杆转向，Y 开关进料 1，按住 X 转进料 2，按住 B 吐球，RB 开/关发射，"
+                        + "按住左扳机自动瞄准，十字键左右手动转瞄准舵机");
                 if (vision != null) {
                     telemetry.addData("Camera", vision.getCameraState());
                     telemetry.addData("Tags found", vision.getDetections().size());
+                }
+                if (aiming != null) {
+                    addAimTelemetry(aiming, shooter, allianceBlue, aimHeld, manualTurn);
                 }
                 loop.addTo(telemetry);
                 telemetry.update();
             }
         } finally {
+            if (aiming != null) {
+                aiming.setServoAimActive(false);
+                aiming.stopServo(); // 连续旋转舵机：结束前一定要发停止位置，不然它会一直转
+            }
             shooter.stop();
             drive.stop();
             intake.stop();
@@ -83,5 +165,42 @@ public class MyTeleOp extends LinearOpMode {
                 vision.close();
             }
         }
+    }
+
+    /** 瞄准篮子口就按阵营选自己的两个标签组，否则瞄准单张标签。 */
+    private static void applyAimTarget(AimingSubsystem aiming, boolean allianceBlue) {
+        if (Constants.AIM_AT_BASKET) {
+            aiming.setTargetClusters(BasketSelector.clusterNames(allianceBlue ? "BLUE" : "RED"));
+        } else {
+            aiming.setTargetTagId(Constants.AIM_TARGET_TAG_ID);
+        }
+    }
+
+    private void addAimTelemetry(AimingSubsystem aiming, ShooterSubsystem shooter, boolean allianceBlue,
+                                 boolean aimHeld, int manualTurn) {
+        telemetry.addData("瞄准", aimHeld ? "自动对准中（按住左扳机）"
+                : manualTurn != 0 ? "手动转（十字键）" : "松开");
+        if (!aiming.hasServo()) {
+            telemetry.addData("⚠ 瞄准舵机", "没找到 " + Constants.AIM_SERVO_NAME + "，舵机不会转");
+        }
+        if (aiming.isClusterMode()) {
+            telemetry.addData("目标篮子", "%s 联盟 / 锁定 %s", allianceBlue ? "蓝" : "红",
+                    aiming.hasTarget()
+                            ? String.format("%s（比摄像头高 %+.1f in）",
+                                    aiming.getActiveClusterName(), aiming.getActiveClusterHeightInches())
+                            : "NONE");
+        } else {
+            telemetry.addData("目标 Tag", "%d / 锁定 %s", aiming.getTargetTagId(),
+                    aiming.getActiveMatchedTagId() != -1 ? String.valueOf(aiming.getActiveMatchedTagId()) : "NONE");
+        }
+        if (aiming.hasTarget()) {
+            telemetry.addData("偏差", "%+.2f°（容差 ±%.1f）  距离 %.1f in",
+                    aiming.getAimErrorDegrees(), Constants.AIM_HEADING_TOLERANCE_DEG, aiming.getDistanceInches());
+        } else {
+            telemetry.addData("目标", "NO [未找到]"
+                    + (aiming.getAimSource() == AimFallbackPolicy.Source.LOST_HOLD ? " → 往最后消失的那边转" : ""));
+        }
+        telemetry.addData("对准", aiming.isAligned() ? "READY [已对准]" : "NOT ALIGNED");
+        telemetry.addData("整机发射就绪", aiming.isReadyToShoot(shooter) ? "★★★ READY TO SHOOT ★★★" : "WAITING");
     }
 }

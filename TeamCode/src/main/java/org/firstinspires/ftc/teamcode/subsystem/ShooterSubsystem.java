@@ -4,6 +4,7 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 
 import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.vision.AprilTagVision;
@@ -35,7 +36,21 @@ public class ShooterSubsystem implements Subsystem {
         motor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         motor.setMode(velocityMode
                 ? DcMotor.RunMode.RUN_USING_ENCODER : DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        if (velocityMode && Constants.SHOOTER_USE_CUSTOM_PIDF) {
+            setVelocityPIDF(Constants.SHOOTER_PIDF_P, Constants.SHOOTER_PIDF_I,
+                    Constants.SHOOTER_PIDF_D, Constants.SHOOTER_PIDF_F);
+        }
         motor.setPower(0);
+    }
+
+    /** 电机控制器里转速闭环当前用的 PIDF（没打开自定义时就是电机自带的默认值）。 */
+    public PIDFCoefficients getVelocityPIDF() {
+        return motor.getPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER);
+    }
+
+    /** 改转速闭环的 PIDF，转着的时候改也马上生效。固定功率模式下没用。 */
+    public void setVelocityPIDF(double p, double i, double d, double f) {
+        motor.setVelocityPIDFCoefficients(p, i, d, f);
     }
 
     /** 开始转。按住期间每圈都调也没关系，还能让 Dashboard 上改的转速立刻生效。 */

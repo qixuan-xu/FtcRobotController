@@ -5,16 +5,21 @@ import com.qualcomm.robotcore.hardware.Servo;
 
 import org.firstinspires.ftc.teamcode.control.PID;
 import org.firstinspires.ftc.teamcode.utils.Constants;
+import org.firstinspires.ftc.teamcode.utils.GoalBearing;
 import org.firstinspires.ftc.teamcode.utils.MathUtils;
 import org.firstinspires.ftc.teamcode.vision.AprilTagVision;
+import org.firstinspires.ftc.vision.apriltag.AprilTagClusterDetection;
 import org.firstinspires.ftc.vision.apriltag.AprilTagDetection;
 import org.firstinspires.ftc.vision.apriltag.AprilTagPoseFtc;
 import org.firstinspires.ftc.vision.apriltag.AprilTagSingleDetection;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.function.DoubleSupplier;
 
 /**
  * 自动瞄准与视觉对准子系统 (AimingSubsystem)。
@@ -22,9 +27,23 @@ import java.util.Set;
  * <p>核心功能：
  * <ol>
  *   <li><b>视觉目标追踪</b>：基于 {@link AprilTagVision} 识别指定 ID（或一组 ID / 任意 Tag）的 AprilTag 目标。</li>
+ *   <li><b>瞄准篮子口</b>：{@link #setTargetClusters} 瞄准标签组而不是单张标签，标签组的原点就是篮子口中心。
+ *       名字不在列表里的（别的联盟）不选，看到多个就选更高的（见 {@link BasketSelector}）。
+ *       要用标签库里带标签组的版本（{@code AprilTagGameDatabase.getCurrentGameTagLibrary()}）建视觉。</li>
  *   <li><b>底盘自动对准</b>：使用 PID 控制器根据目标的 bearing（角度偏角）计算转向功率，使底盘旋转对准目标中心。</li>
- *   <li><b>自动俯仰控制</b>：结合距离（range）自动调节发射俯仰角舵机（Pitch Servo）。</li>
+ *   <li><b>舵机自动对准</b>：瞄准舵机是<b>连续旋转舵机</b>，用 setPosition 驱动——位置等于停止位置（默认 0.5）时不转，
+ *       高于它往一边转、低于它往另一边转，离得越远转得越快，<b>位置是转速不是角度</b>。
+ *       {@link #setServoAimActive(boolean)} 打开后，同一个 PID 的输出不再给底盘，而是变成舵机转速：
+ *       位置 = 停止位置 ± max(|输出| × {@link #setServoAimSpeed(double)}, 起转偏移)；输出为 0（没看到目标或已对准）就停。
+ *       摄像头必须装在随舵机一起转的机构上，bearing 才会随舵机变小（闭环）。方向不对就 {@link #setServoReversed(boolean)}。</li>
+ *   <li><b>自动俯仰控制</b>：结合距离（range）自动调节发射俯仰角舵机（Pitch Servo，普通位置舵机用法）。
+ *       和舵机对准用的是同一个舵机，所以舵机对准打开时自动俯仰暂停。</li>
+ *   <li><b>出球口偏移补偿</b>：出球口和摄像头不在一个点时，"对准"不是标签在画面正中，而是偏一点点
+ *       （{@link #getDesiredBearingDegrees()}，由 {@code AIM_EXIT_LEFT_OF_CAMERA_CM} 和距离算出），
+ *       PID 和 {@link #isAligned()} 都按这个算。</li>
  *   <li><b>发射就绪判据</b>：综合判断目标可见、角度对准、俯仰到位、飞轮转速达标。</li>
+ *   <li><b>看不到目标时</b>（见 {@link AimFallbackPolicy}）：有预瞄来源（{@link #setPreAimBearingSource}）就按预瞄方位角转；
+ *       否则目标刚从视野边缘跑出去时，往它最后出现的那一侧继续慢慢转；都没有就不转。看到目标后立刻交还给视觉。</li>
  * </ol>
  */
 public class AimingSubsystem implements Subsystem, AutoCloseable {
@@ -40,6 +59,11 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
     private boolean allowFallbackToAnyTag = false;
     private int activeMatchedTagId = -1;
 
+    /** 非空 = 瞄准这些名字的标签组（篮子口，全大写），而不是单张标签 */
+    private final Set<String> targetClusterNames = new HashSet<>();
+    private String activeClusterName = "";
+    private double activeClusterHeightInches;
+
     private final boolean ownsVisionInstance;
 
     // 视觉识别状态
@@ -49,10 +73,25 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
     private double bearingDegrees;
     private double yawDegrees;
 
+    // 看不到目标时的依据：预瞄 / 丢失后继续转
+    private final AimFallbackPolicy fallback = new AimFallbackPolicy();
+    private AimFallbackPolicy.Source aimSource = AimFallbackPolicy.Source.NONE;
+    private DoubleSupplier preAimBearingSource;
+    private double preAimBearingDegrees = Double.NaN;
+
     // 控制输出与控制状态
     private double turnPower;
     private double pitchPosition;
     private boolean autoPitchEnabled;
+
+    // 舵机对准
+    /** 单圈 dt 上限：循环卡顿后的第一圈不会让积分和舵机一下子跳很远。 */
+    private static final double MAX_DT_SECONDS = 0.1;
+    private boolean servoAimActive;
+    private boolean servoReversed = Constants.AIM_SERVO_REVERSED;
+    private double servoAimSpeed = Constants.AIM_SERVO_SPEED;
+    private double servoMinOffset = Constants.AIM_SERVO_MIN_OFFSET;
+    private double servoStopPos = Constants.AIM_SERVO_STOP_POS;
 
     private long lastTimeNano;
 
@@ -128,21 +167,63 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
         lastTimeNano = now;
         if (dt <= 0) {
             dt = 0.02; // 兜底 20ms
+        } else if (dt > MAX_DT_SECONDS) {
+            dt = MAX_DT_SECONDS;
         }
 
         updateVisionTarget();
 
-        if (targetFound && !isAligned()) {
-            // FTC bearing 和底盘的 turn 都以向左为正。
-            turnPower = turnPid.update(bearingDegrees, 0.0, dt);
-        } else {
+        fallback.configureLostHold(Constants.AIM_LOST_SEARCH_ENABLED,
+                Constants.AIM_LOST_SEARCH_SECONDS, Constants.AIM_LOST_MIN_BEARING_DEG);
+        preAimBearingDegrees = readPreAimBearing();
+        AimFallbackPolicy.Source source = fallback.decide(
+                targetFound, bearingDegrees, preAimBearingDegrees, now / 1_000_000_000.0);
+        if (source != aimSource) {
+            // 换了依据：清掉积分和上一次误差，免得微分项在交接那一圈突然跳一下。
             turnPid.reset();
-            turnPower = 0.0;
+            aimSource = source;
         }
+        turnPower = computeTurnPower(source, dt);
 
-        if (targetFound && autoPitchEnabled) {
+        if (servoAimActive) {
+            // 舵机对准：连续旋转舵机，PID 输出直接变成转速。每圈都发，没看到目标或已对准时 turnPower 是 0 → 停。
+            driveServo(turnPower);
+        } else if (targetFound && autoPitchEnabled) {
             setPitchPosition(calculateRecommendedPitch(distanceInches));
         }
+    }
+
+    /** 按这一圈的依据算转向输出 [-1, 1]（正 = 向左）。已对准或没有依据时返回 0 并清 PID。 */
+    private double computeTurnPower(AimFallbackPolicy.Source source, double dt) {
+        switch (source) {
+            case VISION:
+                if (!isAligned()) {
+                    // FTC bearing 和底盘的 turn 都以向左为正。误差 = 摄像头里的偏角 - 出球口补偿后该有的偏角。
+                    return turnPid.update(getAimErrorDegrees(), 0.0, dt);
+                }
+                break;
+            case PRE_AIM:
+                if (Math.abs(preAimBearingDegrees) > Constants.AIM_PREAIM_TOLERANCE_DEG) {
+                    double max = Math.abs(Constants.AIM_PREAIM_MAX_POWER);
+                    return MathUtils.clamp(turnPid.update(preAimBearingDegrees, 0.0, dt), -max, max);
+                }
+                break;
+            case LOST_HOLD:
+                return fallback.holdDirection()
+                        * MathUtils.clamp(Constants.AIM_LOST_SEARCH_POWER, 0.0, 1.0);
+            default:
+                break;
+        }
+        turnPid.reset();
+        return 0.0;
+    }
+
+    private double readPreAimBearing() {
+        if (preAimBearingSource == null) {
+            return Double.NaN;
+        }
+        double bearing = preAimBearingSource.getAsDouble();
+        return Double.isNaN(bearing) || Double.isInfinite(bearing) ? Double.NaN : bearing;
     }
 
     /**
@@ -156,6 +237,11 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
         }
 
         detections = vision.getDetections();
+        if (!targetClusterNames.isEmpty()) {
+            updateClusterTarget();
+            return;
+        }
+        activeClusterName = "";
         AprilTagDetection bestDetection = null;
         double minAbsBearing = Double.MAX_VALUE;
 
@@ -213,7 +299,79 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
         }
     }
 
+    /**
+     * 瞄准篮子口：在看到的标签组里，挑名字在 {@link #targetClusterNames} 里、不低于
+     * {@code AIM_MIN_BASKET_HEIGHT_INCHES} 的，选最高的。偏角、距离都是标签组原点（篮子口中心）的。
+     */
+    private void updateClusterTarget() {
+        List<AprilTagClusterDetection> clusters = new ArrayList<>();
+        for (AprilTagDetection d : detections) {
+            if (d instanceof AprilTagClusterDetection && d.ftcPose != null) {
+                clusters.add((AprilTagClusterDetection) d);
+            }
+        }
+        String[] names = new String[clusters.size()];
+        double[] heights = new double[clusters.size()];
+        for (int i = 0; i < clusters.size(); i++) {
+            AprilTagClusterDetection c = clusters.get(i);
+            names[i] = c.metadata.name;
+            heights[i] = BasketSelector.heightAboveCamera(c.ftcPose.y, c.ftcPose.z, Constants.AIM_CAMERA_PITCH_DEG);
+        }
+
+        int best = BasketSelector.pickBest(names, heights, targetClusterNames, Constants.AIM_MIN_BASKET_HEIGHT_INCHES);
+        activeMatchedTagId = -1;
+        if (best >= 0) {
+            AprilTagPoseFtc pose = clusters.get(best).ftcPose;
+            targetFound = true;
+            activeClusterName = names[best];
+            activeClusterHeightInches = heights[best];
+            distanceInches = pose.range;
+            bearingDegrees = pose.bearing;
+            yawDegrees = pose.yaw;
+        } else {
+            targetFound = false;
+            activeClusterName = "";
+            activeClusterHeightInches = 0.0;
+            distanceInches = 0.0;
+            bearingDegrees = 0.0;
+            yawDegrees = 0.0;
+        }
+    }
+
     // ==================== 目标设置与状态查询 ====================
+
+    /**
+     * 瞄准篮子口（标签组）而不是单张标签。名字不在列表里的标签组不选；看到多个就选更高的。
+     * 名字见 {@link BasketSelector#clusterNames}，不分大小写。会取消之前设的单张标签目标。
+     */
+    public void setTargetClusters(String... names) {
+        fallback.forgetTarget();
+        targetClusterNames.clear();
+        if (names != null) {
+            for (String name : names) {
+                if (name != null && !name.trim().isEmpty()) {
+                    targetClusterNames.add(name.trim().toUpperCase(Locale.ROOT));
+                }
+            }
+        }
+        activeClusterName = "";
+        activeMatchedTagId = -1;
+    }
+
+    /** @return 现在是不是在瞄准篮子口（标签组）而不是单张标签 */
+    public boolean isClusterMode() {
+        return !targetClusterNames.isEmpty();
+    }
+
+    /** @return 当前锁定的标签组名字（比如 "RED SCORING"）；没锁定或不是标签组模式时是空字符串 */
+    public String getActiveClusterName() {
+        return activeClusterName;
+    }
+
+    /** @return 当前锁定的标签组原点比摄像头高多少英寸（已按摄像头仰角修正） */
+    public double getActiveClusterHeightInches() {
+        return activeClusterHeightInches;
+    }
 
     /** 返回最近一次用于选择目标的画面检测结果。 */
     public List<AprilTagDetection> getDetections() {
@@ -236,6 +394,8 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
      * @param allowFallback true 表示找不到指定 Tag 时允许对准视野内任意可见 Tag
      */
     public void setTargetTagId(int tagId, boolean allowFallback) {
+        fallback.forgetTarget(); // 换目标了，"最后在哪一侧看到"那条记忆作废
+        this.targetClusterNames.clear();   // 改瞄单张标签，就不再瞄标签组
         this.targetTagIds.clear();
         this.targetTagIds.add(tagId);
         this.allowFallbackToAnyTag = allowFallback;
@@ -248,6 +408,8 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
      * @param tagIds 目标 Tag ID 列表
      */
     public void setTargetTagIds(int... tagIds) {
+        fallback.forgetTarget();
+        this.targetClusterNames.clear();
         this.targetTagIds.clear();
         if (tagIds != null) {
             for (int id : tagIds) {
@@ -282,14 +444,53 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
         return targetFound;
     }
 
+    /**
+     * 设置预瞄来源：看不到标签时，按它给的偏角（度，<b>向左为正</b>，和 bearing 一致）去转，
+     * 摄像头一看到标签就交还给视觉。返回 NaN 表示"现在算不出来"，此时预瞄不起作用；传 null 关闭预瞄。
+     * 偏角怎么从里程计算出来见 {@link org.firstinspires.ftc.teamcode.utils.GoalBearing}。
+     *
+     * <p>注意这个偏角必须是"摄像头现在朝向"到球门的角度。舵机转塔不动底盘，所以要把转塔相对车头转过的角度减掉，
+     * 不知道转塔角度就返回 NaN。
+     */
+    public void setPreAimBearingSource(DoubleSupplier source) {
+        this.preAimBearingSource = source;
+        this.preAimBearingDegrees = Double.NaN;
+    }
+
+    /** @return 这一圈转向的依据：视觉 / 预瞄 / 丢失后继续转 / 无 */
+    public AimFallbackPolicy.Source getAimSource() {
+        return aimSource;
+    }
+
+    /** @return 最近一圈预瞄偏角（度，向左为正）；没设预瞄来源或算不出来时是 NaN */
+    public double getPreAimBearingDegrees() {
+        return preAimBearingDegrees;
+    }
+
     /** @return 相对目标的直线距离（英寸），无目标时返回 0 */
     public double getDistanceInches() {
         return distanceInches;
     }
 
-    /** @return 相对目标的偏角（度，正表示目标在视野右侧，负表示在左侧），无目标时返回 0 */
+    /** @return 相对目标的偏角（度，正表示目标在视野左侧，负表示在右侧，和 FTC 的 bearing 一致），无目标时返回 0 */
     public double getBearingDegrees() {
         return bearingDegrees;
+    }
+
+    /**
+     * 出球口和摄像头不在一个点（{@code AIM_EXIT_LEFT_OF_CAMERA_CM}），对准后标签在摄像头画面里该有的偏角
+     * （度，向左为正）。距离越近偏得越多。没有目标时返回 0。
+     */
+    public double getDesiredBearingDegrees() {
+        if (!targetFound) {
+            return 0.0;
+        }
+        return GoalBearing.exitOffsetDegrees(Constants.AIM_EXIT_LEFT_OF_CAMERA_CM / 2.54, distanceInches);
+    }
+
+    /** @return 离"该有的偏角"还差多少（度，向左为正）：摄像头里的偏角 - 补偿后该有的偏角。PID 要把它压到 0。 */
+    public double getAimErrorDegrees() {
+        return targetFound ? bearingDegrees - getDesiredBearingDegrees() : 0.0;
     }
 
     /** @return 目标的 Yaw 偏转角（度） */
@@ -309,7 +510,110 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
      * 底盘航向是否已精确对准目标（偏角在容差范围内）。
      */
     public boolean isAligned() {
-        return targetFound && Math.abs(bearingDegrees) <= Constants.AIM_HEADING_TOLERANCE_DEG;
+        return targetFound && Math.abs(getAimErrorDegrees()) <= Constants.AIM_HEADING_TOLERANCE_DEG;
+    }
+
+    // ==================== 舵机对准（不动底盘） ====================
+
+    /**
+     * 打开 / 关闭舵机对准。打开后每次 {@link #periodic()} 都按 PID 输出驱动舵机转；
+     * 关掉的那一刻舵机会先停下（之后可以用 {@link #driveServo(double)} 手动转）。
+     * 每次打开都会清掉 PID 的积分和上一次误差。
+     */
+    public void setServoAimActive(boolean active) {
+        if (active && !servoAimActive) {
+            turnPid.reset();
+        }
+        if (!active && servoAimActive) {
+            stopServo();
+        }
+        servoAimActive = active;
+    }
+
+    /**
+     * 让连续旋转舵机按 {@code output}（-1..1）转：0 = 停，正 / 负 = 往两个方向转，绝对值越大转得越快。
+     * 位置 = 停止位置 ± max(|output| × 速度, 起转偏移)。舵机对准和手动转用的是同一个映射。
+     */
+    public void driveServo(double output) {
+        double out = MathUtils.clamp(output, -1.0, 1.0);
+        double offset = 0.0;
+        if (out != 0.0) {
+            offset = Math.copySign(Math.max(Math.abs(out) * servoAimSpeed, servoMinOffset), out);
+        }
+        setPitchPosition(servoStopPos + offset);
+    }
+
+    /** 让舵机停下（发停止位置）。OpMode 结束前一定要调，免得连续旋转舵机一直转。 */
+    public void stopServo() {
+        setPitchPosition(servoStopPos);
+    }
+
+    public boolean isServoAimActive() {
+        return servoAimActive;
+    }
+
+    /** 配置里有没有找到瞄准舵机。没找到时所有舵机操作都是空操作，只剩视觉数据。 */
+    public boolean hasServo() {
+        return aimServo != null;
+    }
+
+    /**
+     * 运行时切换舵机方向。方向反了的症状：开了舵机对准后舵机往远离目标的方向跑，一直冲到头。
+     * 注意舵机位置会跟着镜像：同一个位置数字，换方向后实际转到另一侧（位置 p 对应实际 1-p）。
+     */
+    public void setServoReversed(boolean reversed) {
+        servoReversed = reversed;
+        turnPid.reset();
+        if (aimServo != null) {
+            aimServo.setDirection(reversed ? Servo.Direction.REVERSE : Servo.Direction.FORWARD);
+            aimServo.setPosition(pitchPosition);
+        }
+    }
+
+    public boolean isServoReversed() {
+        return servoReversed;
+    }
+
+    /** 运行时改瞄准 PID（底盘瞄准和舵机瞄准用的是同一组），同时清掉积分。 */
+    public void setAimPid(double kP, double kI, double kD) {
+        turnPid.setCoefficients(kP, kI, kD);
+        turnPid.reset();
+    }
+
+    /** 舵机对准：PID 输出为 1.0 时，舵机位置离停止位置多远（越大转得越快，0.5 是满速）。 */
+    public void setServoAimSpeed(double offsetAtFullOutput) {
+        this.servoAimSpeed = offsetAtFullOutput;
+    }
+
+    public double getServoAimSpeed() {
+        return servoAimSpeed;
+    }
+
+    /** 起转偏移：只要输出不是 0，舵机位置至少离停止位置这么远。连续旋转舵机在中点附近有死区，太小不会转。 */
+    public void setServoMinOffset(double minOffset) {
+        this.servoMinOffset = minOffset;
+    }
+
+    public double getServoMinOffset() {
+        return servoMinOffset;
+    }
+
+    /** 停止位置：舵机不转时发的位置，一般 0.5；舵机在 0.5 时还在慢慢爬就微调它。 */
+    public void setServoStopPos(double stopPos) {
+        this.servoStopPos = stopPos;
+    }
+
+    public double getServoStopPos() {
+        return servoStopPos;
+    }
+
+    /** 直接设舵机位置（和 {@link #setPitchPosition(double)} 是同一个舵机、同一个限位）。 */
+    public void setServoPosition(double position) {
+        setPitchPosition(position);
+    }
+
+    public double getServoPosition() {
+        return pitchPosition;
     }
 
     // ==================== 俯仰角舵机与计算推导 ====================

@@ -591,7 +591,7 @@ telemetry 是驱动站屏幕上的文字，不用电脑也能看。`telemetry.ad
 
 ### AprilTag
 
-将摄像头配置为 `Webcam 1`，运行 `Test: AprilTag` 查看检测结果。`Test: Aiming Subsystem` 用于测试机器人对场地标签的转向对齐和机构响应。主车手动程序是 `My TeleOp For Primary Robot`。
+将摄像头配置为 `Webcam 1`，运行 `Test: AprilTag` 查看检测结果。`Test: Aiming Subsystem` 用于测试机器人对场地标签的转向对齐和机构响应。主车手动程序是 `My TeleOp For Primary Robot`，里面带自动瞄准：按 ▶ 之前十字键 左 = 红队、右 = 蓝队；比赛中按住左扳机，舵机带着摄像头自动对准自己联盟的篮子口，松开后用十字键左 / 右手动转（键位都在 `Controls.java`）。调瞄准参数用 `Test: Aim + Shooter Tuning`。
 
 ---
 
