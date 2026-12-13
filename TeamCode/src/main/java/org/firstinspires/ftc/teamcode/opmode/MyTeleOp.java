@@ -26,6 +26,9 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagLibrary;
  * 按 ▶ 之前（INIT）十字键 左 = 红队，右 = 蓝队，默认听 {@code Constants.AIM_ALLIANCE}。
  * 没接摄像头就没有瞄准；没接瞄准舵机只看数据，舵机不动。调参请用 "Test: Aim + Shooter Tuning"。
  *
+ * <p><b>发射转速（gamepad1）：</b>十字键 上 / 下 每按一下加 / 减 {@code Controls.RPM_STEP}，飞轮转着的时候改也马上生效。
+ * 只在这次运行里有效，停掉 OpMode 后回到 {@code Constants.SHOOTER_TARGET_RPM}。
+ *
  * <p>程序不会自己发射：屏幕上显示 READY TO SHOOT 之后，还是由司机按 Y / X 送球。
  */
 @TeleOp(name = "My TeleOp For Primary Robot", group = "Template")
@@ -76,6 +79,7 @@ public class MyTeleOp extends LinearOpMode {
                 }
 
                 telemetry.addLine("准备好了，按 ▶ START");
+                telemetry.addData("发射转速（十字键 上 / 下）", "%.0f RPM", controls.shooterRpm());
                 if (vision == null) {
                     telemetry.addData("Camera", "未配置 %s，AprilTag 和自动瞄准已停用", webcamName);
                 } else {
@@ -116,7 +120,7 @@ public class MyTeleOp extends LinearOpMode {
                 //NOTE RB 按一下开始转，再按一下停（停的时候刹车）
                 boolean shooterRequested = shooterOn.update(controls.shooterToggle());
                 if (shooterRequested) {
-                    shooter.startShooter();
+                    shooter.startShooter(controls.shooterRpm());
                 } else {
                     shooter.brake();
                 }
@@ -136,12 +140,13 @@ public class MyTeleOp extends LinearOpMode {
 
                 telemetry.addLine("鸡你太美");
                 telemetry.addData("Shooter (RB 切换)", shooterRequested ? "ON 转" : "OFF 刹车");
+                telemetry.addData("目标 RPM (十字键 上/下)", "%.0f", controls.shooterRpm());
                 telemetry.addData("Shooter RPM", "%.0f", shooter.getRpm());
                 telemetry.addData("Shooter", shooter.isReady() ? "READY" : "NOT READY");
                 telemetry.addData("intakeMotor1 (Y 切换)", intake1Requested ? "ON" : "OFF");
                 telemetry.addData("intakeMotor2 (按住 X)", intake2Requested ? "ON" : "OFF");
                 telemetry.addData("intakeMotor2 RPM", "%.0f", intake.getMotor2Rpm());
-                telemetry.addData("操作", "左摇杆移动，右摇杆转向，Y 开关进料 1，按住 X 转进料 2，按住 B 吐球，RB 开/关发射，"
+                telemetry.addData("操作", "左摇杆移动，右摇杆转向，Y 开关进料 1，按住 X 转进料 2，按住 B 吐球，RB 开/关发射，十字键上下调转速，"
                         + "按住左扳机自动瞄准，十字键左右手动转瞄准舵机");
                 if (vision != null) {
                     telemetry.addData("Camera", vision.getCameraState());
