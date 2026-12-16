@@ -64,7 +64,8 @@ public final class Constants {
 
     // ========== Aiming Subsystem (瞄准/对准子系统) ==========
     public static String AIM_SERVO_NAME = "aimServo";             // [必调] 瞄准舵机设备名（舵机瞄准时它转向对准目标；老的俯仰用法也是这个舵机）
-    public static boolean AIM_SERVO_REVERSED = false;            // 舵机方向翻转（上一版实测 true 时目标在右边它却往左转，所以翻成 false）。用 "Test: Aim + Shooter Tuning" 按 LB 边跑边试，对了再填这里
+    public static boolean AIM_SERVO_REVERSED = false;           // 舵机方向翻转。实测 true 时自动瞄准往反方向转（目标在右边它往左），所以是 false。
+                                                                 // 代码约定输出正 = 向左；手动摇杆方向在各 OpMode 里自己换算，别为了摇杆手感改这里
     public static double AIM_SERVO_MIN_POS = 0.0;                // 舵机最小限制位置 (0.0 - 1.0)
     public static double AIM_SERVO_MAX_POS = 1.0;                // 舵机最大限制位置 (0.0 - 1.0)
     public static double AIM_SERVO_DEFAULT_POS = 0.5;            // 开机默认位置（连续旋转舵机请保持等于 AIM_SERVO_STOP_POS，否则开机就转）
@@ -84,7 +85,16 @@ public final class Constants {
     // 出球口和摄像头不在一个点：对准后标签要在摄像头画面中心线偏一点点，球才会打在标签上（距离越近偏得越多）。
     // 量出来出球口在摄像头左边 7–9 厘米，先填 8。球一直落在目标左边 → 调大；落在右边 → 调小；不想补偿填 0。
     public static double AIM_EXIT_LEFT_OF_CAMERA_CM = 8.0;       // 出球口在摄像头左边多远（厘米），在右边就填负数
+    // 摄像头和出球方向不平行（支架歪了）：出球口对准篮子时，篮子不在画面中间，而是固定偏一个角度。
+    // 量法：开 "Test: Aim + Shooter Tuning"，右摇杆手动把出球口对准篮子，把"实测摄像头偏航"那行的数填进来。
+    public static double AIM_CAMERA_YAW_DEG = 0.0;               //TODO [必调] 摄像头比出球方向往左偏多少度（往右偏填负数）
     public static double AIM_MANUAL_POWER = 0.5;                 // 正式 TeleOp 里用十字键手动转瞄准舵机时的输出 [0, 1]（和 PID 输出一样，舵机还会乘 AIM_SERVO_SPEED）
+
+    // 摄像头延迟补偿：从拍下画面到读到 AprilTag 结果有 CAMERA_LATENCY_MS 的延迟，这段时间里转塔 / 底盘还在转。
+    // 打开后 bearing 会减掉"拍照到现在摄像头又转了多少"（见 subsystem/CameraLatencyCompensator）。
+    // 转塔转了多少按 发给舵机的位置偏移 × TURRET_DEG_PER_SEC_PER_OFFSET 估算，所以那个数要先校准准；
+    // 底盘转了多少要 OpMode 调 setChassisHeadingSource 给航向，没给就只补转塔。
+    public static boolean AIM_LATENCY_COMP_ENABLED = true;       // 总开关；怀疑补偿有问题时关掉对比
 
     // 目标丢失后继续转：标签从视野边缘跑出去（转过头 / 被挡）时，往它最后出现的那一侧继续慢慢转去找，而不是停住。
     // 标签最后在画面中间附近消失（偏角小于 AIM_LOST_MIN_BEARING_DEG）说明多半是被挡了一下，不转。
@@ -106,14 +116,34 @@ public final class Constants {
     // 用 "Test: Turret Home + Pre-Aim" 调。
     public static String TURRET_HOME_SWITCH_NAME = "turretHomeSwitch";  //TODO [必调] 和 Robot Controller 配置里的名字完全一致（Digital Device 或 REV Touch Sensor 都行）
     public static boolean TURRET_SWITCH_PRESSED_IS_LOW = true;   // Digital Device：COM→GND、NO→信号时，按下读到 false。REV Touch Sensor 不看这个
-    public static int TURRET_HOME_DIRECTION = -1;                //TODO [必调] 往哪边转会碰到开关：+1 向左，-1 向右
-    public static double TURRET_HOME_ANGLE_DEG = -90.0;          //TODO [必调] 压着开关时转塔相对车头的角度（度，向左为正）
-    public static double TURRET_RANGE_DEG = 180.0;               //TODO [必调] 从开关往另一端最多能转多远（度，用量角器量）
+    // 微动开关装在行程正中间：压到开关时转塔正对车头（0°），从那里往右最多 270°、往左最多 180°。
+    public static int TURRET_HOME_DIRECTION = -1;                // 归零时先往哪边找开关：+1 向左，-1 向右（这边找不到会自动掉头）
+    public static double TURRET_HOME_ANGLE_DEG = 0.0;            // 压着开关时转塔相对车头的角度（度，向左为正）；开关在正中间 = 0
+    public static double TURRET_LEFT_RANGE_DEG = 180.0;          // 从开关往左最多能转多少度
+    public static double TURRET_RIGHT_RANGE_DEG = 270.0;         // 从开关往右最多能转多少度
     public static boolean TURRET_SOFT_LIMIT_ENABLED = true;      // 归零后按估算角度限位（保护线缆）
-    public static double TURRET_DEG_PER_SEC_PER_OFFSET = 500.0;  //TODO [必调] 舵机位置每偏离停止位置 1.0，转塔每秒转多少度；用 X 键校准
+    public static double TURRET_DEG_PER_SEC_PER_OFFSET = 500.0;  // 没有转速表时用：舵机位置每偏离停止位置 1.0，转塔每秒转多少度；用 X 键校准
+    // 转速表：拔掉转塔的线，跑 "Test: Turret Speed Table" 实测每档偏移的转速（左右分开），存在 /sdcard/FIRST/turret_speed_table.csv，
+    // 程序启动时自动读。比上面一个系数准得多（舵机有死区、会饱和、左右不一样快）。没有文件就还用上面的系数。
+    public static boolean TURRET_USE_SPEED_TABLE = true;
+    // 机器人上没有转速表文件时用这张（2026-12-15 Axon MAX + 5:1 实测，线拔掉测的）。格式：偏移,向左度每秒,向右度每秒，每档用 ; 隔开。
+    // 重测后文件会自动更新、优先用文件；想让换了 Control Hub 也能用新表，就把新数抄到这里。
+    public static String TURRET_SPEED_TABLE_DEFAULT =
+            "0.03,8.48,5.31; 0.04,18.73,17.81; 0.05,26.89,26.32; 0.06,36.14,34.59; 0.08,52.44,51.41; "
+            + "0.10,69.93,67.89; 0.12,86.71,85.73; 0.15,115.00,114.28; 0.20,147.98,150.29; "
+            + "0.30,154.43,155.78; 0.50,153.89,155.94";
     public static double TURRET_DEADBAND_OFFSET = 0.02;          // 位置偏移小于这个舵机不转（死区），估算角度时当 0
-    public static double TURRET_HOMING_POWER = 0.4;              // 归零时的输出 [0, 1]（和 PID 输出一样，舵机还会乘 AIM_SERVO_SPEED）
-    public static double TURRET_HOMING_TIMEOUT_SECONDS = 8.0;    // 归零最多转多久
+    public static double TURRET_HOMING_POWER = 0.5;              // 归零快找时的输出 [0, 1]（和 PID 输出一样，舵机还会乘 AIM_SERVO_SPEED）
+    public static double TURRET_HOMING_SLOW_POWER = 0.15;        // 冲过开关后慢慢回去的输出 [0, 1]；太小舵机不转时会按 AIM_SERVO_MIN_OFFSET 起转
+    public static double TURRET_HOMING_SETTLE_SECONDS = 0.3;     // 碰到开关后先停多久再看开关（等转塔停稳）
+    public static double TURRET_HOMING_SLOW_TIMEOUT_SECONDS = 4.0; // 慢回最多转多久，还没碰到开关算失败
+    public static double TURRET_HOMING_TIMEOUT_SECONDS = 8.0;    // 归零第一个方向最多转多久，没找到就掉头再转最多 2 倍；要够从一端走回开关
+    // 绕行：行程 450° 比一圈长，目标在限位外时自动瞄准会绕另一边转过去（比如在 +175° 时目标跑到 +185°，就往右转到 -175°）。
+    public static boolean TURRET_UNWIND_ENABLED = true;          // 总开关
+    public static double TURRET_UNWIND_OFFSET = 0.5;             // 绕行时舵机位置离停止位置多远（不乘 AIM_SERVO_SPEED）：0.5 = 位置 1.0 / 0.0，满速
+    public static double TURRET_UNWIND_SLOWDOWN_DEG = 60.0;      // 绕到离目标还剩这么多度时开始减速，降到 AIM_SERVO_SPEED（平时瞄准的最快速度），免得冲过头
+    public static double TURRET_UNWIND_MARGIN_DEG = 5.0;         // 目标只超出限位这么多度以内就不绕，停在限位上等（防止边界附近来回绕）
+    public static double TURRET_UNWIND_ARRIVE_DEG = 10.0;        // 绕到离目标这么多度以内就交回 PID
     public static double TURRET_MANUAL_POWER = 0.5;              // 手动转塔（LB / RB）的输出 [0, 1]
     public static double TURRET_CAL_OFFSET = 0.06;               // 校准转速时舵机的位置偏移，尽量接近平时瞄准用的偏移
 
@@ -123,7 +153,7 @@ public final class Constants {
     public static String AIM_ALLIANCE = "RED";                   //TODO [必调] "RED" 或 "BLUE"：只瞄准自己联盟的，不会选对面的
     public static double AIM_MIN_BASKET_HEIGHT_INCHES = -1000.0; // 篮子口至少要比摄像头高多少英寸才选，更低的永远不选。-1000 = 不限制（只在看到多个时选高的）。
                                                                  // 在 "Test: Aim + Shooter Tuning" 屏幕上能看到每个标签组比摄像头高多少，把这个设在高低两个数之间
-    public static double AIM_CAMERA_PITCH_DEG = 0.0;             // 摄像头朝上仰了多少度（向上为正，水平 = 0），用来把高度算准
+    public static double AIM_CAMERA_PITCH_DEG = 45.0;            // 摄像头朝上仰了多少度（向上为正，水平 = 0），用来把高度算准
 
     // 默认瞄准目标 AprilTag ID（AIM_AT_BASKET = false 时用）
     public static int AIM_TARGET_TAG_ID = 33;
@@ -173,9 +203,12 @@ public final class Constants {
     public static double ODO_STRAFE_X_OFFSET = -6.5;  // 横移轮前后偏移，前为正
     public static double ROBOT_RADIUS = 7.1;         // 机器人半径 (inch)
 
-    // [必调] 定位轮插入的 REV Hub 电机编码器口，在 Robot Controller 中的设备名
-    public static String ODO_FORWARD_NAME = "odoLeft";
-    public static String ODO_STRAFE_NAME = "odoBack";
+    // [必调] 定位轮插入的 REV Hub 电机编码器口，在 Robot Controller 中的设备名。
+    // 编码器口和旁边的电机口在配置里是同一个设备、同一个名字：现在竖轮插 Control Hub 编码器口 0（电机口 0 是 FL），
+    // 横轮插编码器口 1（电机口 1 是 RL），所以名字就是 FL / RL。见 res/xml/robot_template.xml。
+    // 共用口的电机设了反向（FL_REVERSED 等）不影响这里：读数时会把电机方向抵消掉，只看 ODO_*_REVERSED。
+    public static String ODO_FORWARD_NAME = "FL";
+    public static String ODO_STRAFE_NAME = "RL";
 
     // [必调] 前进时 forward 增大，向右平移时 strafe 增大
     public static boolean ODO_FORWARD_REVERSED = false;
@@ -271,6 +304,42 @@ public final class Constants {
     public static double CAMERA_PITCH = 0.0;
     public static double CAMERA_ROLL = 0.0;
     public static long CAMERA_FRAME_INTERVAL_MS = 0;
+    public static double CAMERA_LATENCY_MS = 45.0;  // 拍下画面 → AprilTag 结果可读 的总延迟（毫秒，实测 45）
+
+    // 防拖影：自动曝光在室内会拉到 30ms+，转塔一转画面就糊。改成手动短曝光，再用增益把亮度补回来。
+    // 可在 Dashboard 实时调，改完下一帧就生效。调法：曝光往小调到标签刚好还能稳定识别，暗了就加增益。
+    public static boolean CAMERA_MANUAL_EXPOSURE = true;  // false = 交回摄像头自动曝光
+    public static int CAMERA_EXPOSURE_MS = 6;              //TODO [调优] 曝光时间（毫秒），越小越不糊、越暗
+    public static int CAMERA_GAIN = 100;                   //TODO [调优] 增益，越大越亮、噪点越多（OV9281 范围 0–100，超出会自动夹住）
+    // 分辨率：SDK 默认 640x480（4:3），很多宽角摄像头在 4:3 下会把画面两边裁掉。换成 16:9（比如 1280x720、800x448）能看到更宽。
+    // 摄像头支持哪些分辨率，开 "AprilTag Test" 看 "支持的分辨率" 那行。填了不支持的会自动退回 640x480，不会崩。
+    // 只在 OpMode 启动时读一次。分辨率越高越慢，720p 建议配 MJPEG。
+    public static int CAMERA_WIDTH = 1280;                 // 1280x800 = 传感器全幅（720 会裁上下）；0 = 用默认 640x480
+    public static int CAMERA_HEIGHT = 800;
+    public static boolean CAMERA_MJPEG = true;             // true = MJPEG 传输（高分辨率下帧率高很多），false = YUY2
+    public static double CAMERA_APRILTAG_DECIMATION = 3;   // AprilTag 先把图缩小几倍再找标签：越大越快，但远处小标签越难认出。720p 建议 3，640x480 用 2
+    public static double CAMERA_DASHBOARD_FPS = 10;        // 把摄像头画面推到 FTC Dashboard 的帧率（只是给人看，不影响识别）；0 = 不推，省 CPU 和 WiFi
+    public static int CAMERA_DASHBOARD_WIDTH = 640;        // 推给 Dashboard 的画面缩到多宽（像素）。原图 1280 宽太大：Control Hub 压缩慢、识别会掉帧；0 = 不缩
+
+    // 镜头标定（单位：像素）。不填 SDK 只能猜焦距，AprilTag 的距离 / 角度会偏。
+    // 怎么标：开 "Calib: Camera Capture" 拍棋盘格，电脑上跑 tools/camera-calibration/calibrate_camera.py，把它输出的几行贴过来。
+    // 标定在哪个分辨率下做的就填哪个；以后换成同宽高比的分辨率会自动缩放，宽高比不同就不用。
+    public static double CAMERA_FX = 682.23;               // 2026-12-16 标定（40 张，RMS 0.85px）；0 = 没标定
+    public static double CAMERA_FY = 683.44;
+    public static double CAMERA_CX = 629.18;
+    public static double CAMERA_CY = 378.38;
+    // 镜头畸变（OpenCV k1 k2 p1 p2 k3，标定脚本一起算出来）。SDK 不管畸变，广角镜头画面边缘的偏角会被低估、距离偏远；
+    // 打开 CAMERA_UNDISTORT 就在 AprilTagVision 里按这些系数把每个结果的方向和远近改回来。
+    public static boolean CAMERA_UNDISTORT = true;
+    public static double CAMERA_K1 = -0.337401;
+    public static double CAMERA_K2 = 0.116138;
+    public static double CAMERA_P1 = -0.001291;
+    public static double CAMERA_P2 = 0.004512;
+    public static double CAMERA_K3 = -0.017316;
+    public static int CAMERA_CALIB_WIDTH = 1280;
+    public static int CAMERA_CALIB_HEIGHT = 800;
+    public static int CALIB_BOARD_COLS = 9;                // 棋盘格横向内角点数（= 格子数 - 1），和打印的棋盘一致
+    public static int CALIB_BOARD_ROWS = 6;                // 纵向内角点数
 
     /** Converts drive-motor encoder ticks to inches using live wheel settings. */
     public static double ticksToInches(double ticks) {

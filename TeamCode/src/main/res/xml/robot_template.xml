@@ -1,0 +1,41 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<!--
+  机器人硬件配置【模板】。烧录后在 Driver Station 上：
+    ⋮ → Configure Robot → Configure from Template → 选 "robot_template" → Configure
+  DS 会扫描硬件，把摄像头的序列号自动填进去，然后照常 Save 成一个名字、再 Activate。
+  生成的是普通配置，之后在 DS 上还能改；这个模板文件本身是只读的。
+
+  名字必须和代码（utils/Constants.java）里的一致：
+    Control Hub (地址 173)
+      电机 0 FL      ← 编码器口 0 插的是【竖着的里程计轮】（ODO_FORWARD_NAME = "FL"）
+      电机 1 RL      ← 编码器口 1 插的是【横着的里程计轮】（ODO_STRAFE_NAME  = "RL"）
+      电机 2 RR
+      电机 3 FR
+      I2C 0  imu（内置 BHI260AP）
+    Expansion Hub (RS485，地址 2)
+      电机 0 intakeMotor1
+      电机 1 ShooterMotor（goBILDA 裸电机，28 ticks/圈；代码用 setVelocity 自己换算，电机型号只影响 DS 上的显示）
+      电机 2 intakeMotor2（goBILDA 312 RPM）
+      舵机 0 aimServo（连续旋转舵机，但代码用 Servo.setPosition 驱动，所以类型必须是 Servo）
+      数字 0 turretHomeSwitch
+    USB    Webcam 1
+-->
+<Robot type="FirstInspires-FTC-template">
+    <Webcam name="Webcam 1" serialNumber="N/A" />
+    <LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173">
+        <LynxModule name="Expansion Hub 2" port="2">
+            <goBILDA5202SeriesMotor name="intakeMotor1" port="0" />
+            <goBILDA5202SeriesMotor name="ShooterMotor" port="1" />
+            <goBILDA5202SeriesMotor name="intakeMotor2" port="2" />
+            <Servo name="aimServo" port="0" />
+            <DigitalDevice name="turretHomeSwitch" port="0" />
+        </LynxModule>
+        <LynxModule name="Control Hub" port="173">
+            <goBILDA5202SeriesMotor name="FL" port="0" />
+            <goBILDA5202SeriesMotor name="RL" port="1" />
+            <goBILDA5202SeriesMotor name="RR" port="2" />
+            <goBILDA5202SeriesMotor name="FR" port="3" />
+            <ControlHubImuBHI260AP name="imu" port="0" bus="0" />
+        </LynxModule>
+    </LynxUsbDevice>
+</Robot>

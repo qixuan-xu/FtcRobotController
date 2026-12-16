@@ -105,11 +105,17 @@ public class Constants {
                         org.firstinspires.ftc.teamcode.utils.Constants.ODO_FORWARD_NAME)
                 .strafeEncoder_HardwareMapName(
                         org.firstinspires.ftc.teamcode.utils.Constants.ODO_STRAFE_NAME)
+                // A pod on a drive motor's encoder port is read through that motor, so the SDK
+                // negates it when the motor is reversed; undo that like sensor/Odometry does.
                 .forwardEncoderDirection(encoderDirection(
-                        org.firstinspires.ftc.teamcode.utils.Constants.ODO_FORWARD_REVERSED))
+                        org.firstinspires.ftc.teamcode.utils.Constants.ODO_FORWARD_REVERSED
+                                ^ sharesReversedDriveMotor(
+                                        org.firstinspires.ftc.teamcode.utils.Constants.ODO_FORWARD_NAME)))
                 // Pedro measures strafe left, while the project measures strafe right.
                 .strafeEncoderDirection(encoderDirection(
-                        !org.firstinspires.ftc.teamcode.utils.Constants.ODO_STRAFE_REVERSED))
+                        !org.firstinspires.ftc.teamcode.utils.Constants.ODO_STRAFE_REVERSED
+                                ^ sharesReversedDriveMotor(
+                                        org.firstinspires.ftc.teamcode.utils.Constants.ODO_STRAFE_NAME)))
                 .IMU_HardwareMapName(org.firstinspires.ftc.teamcode.utils.Constants.IMU_NAME)
                 .IMU_Orientation(RobotIMU.hubOrientation());
     }
@@ -241,5 +247,20 @@ public class Constants {
 
     private static double encoderDirection(boolean reversed) {
         return reversed ? Encoder.REVERSE : Encoder.FORWARD;
+    }
+
+    /** True when the pod is plugged into the encoder port of a drive motor that Pedro reverses. */
+    static boolean sharesReversedDriveMotor(String podName) {
+        if (podName == null) {
+            return false;
+        }
+        return (podName.equals(org.firstinspires.ftc.teamcode.utils.Constants.FL_NAME)
+                        && org.firstinspires.ftc.teamcode.utils.Constants.FL_REVERSED)
+                || (podName.equals(org.firstinspires.ftc.teamcode.utils.Constants.FR_NAME)
+                        && org.firstinspires.ftc.teamcode.utils.Constants.FR_REVERSED)
+                || (podName.equals(org.firstinspires.ftc.teamcode.utils.Constants.RL_NAME)
+                        && org.firstinspires.ftc.teamcode.utils.Constants.RL_REVERSED)
+                || (podName.equals(org.firstinspires.ftc.teamcode.utils.Constants.RR_NAME)
+                        && org.firstinspires.ftc.teamcode.utils.Constants.RR_REVERSED);
     }
 }

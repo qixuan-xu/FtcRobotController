@@ -29,6 +29,10 @@ public class MyTeleOpForHarrysRobot extends LinearOpMode {
             if (vision == null) {
                 telemetry.addData("Camera", "未配置 %s，AprilTag 已停用", webcamName);
             }
+            // 按键说明只在 INIT 显示，比赛时屏幕短一点
+            telemetry.addLine("左摇杆移动，右摇杆转向");
+            telemetry.addLine("按住 Y 进球，按住 B 吐球");
+            telemetry.addLine("RB 开/关发射");
             telemetry.update();
             Controls controls = new Controls(gamepad1, gamepad2);
             Toggle shooterOn = new Toggle(false); // RB 按一下切换：转 / 不转
@@ -67,7 +71,6 @@ public class MyTeleOpForHarrysRobot extends LinearOpMode {
                 telemetry.addData("Shooter (RB 切换)", shooterRequested ? "ON 转" : "OFF 刹车");
                 telemetry.addData("Shooter RPM", "%.0f", shooter.getRpm());
                 telemetry.addData("Shooter", shooter.isReady() ? "READY" : "NOT READY");
-                telemetry.addData("操作", "左摇杆移动，右摇杆转向，按住 A 进球，按住 B 吐球，RB 开/关发射");
                 if (vision != null) {
                     telemetry.addData("Camera", vision.getCameraState());
                     telemetry.addData("Tags found", vision.getDetections().size());

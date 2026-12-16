@@ -17,6 +17,7 @@ import org.firstinspires.ftc.teamcode.subsystem.TurretTracker;
 import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.utils.GoalBearing;
 import org.firstinspires.ftc.teamcode.utils.MathUtils;
+import org.firstinspires.ftc.teamcode.utils.TurretSpeedFile;
 import org.firstinspires.ftc.teamcode.vision.AprilTagVision;
 import org.firstinspires.ftc.vision.apriltag.AprilTagGameDatabase;
 import org.firstinspires.ftc.vision.apriltag.AprilTagLibrary;
@@ -28,11 +29,16 @@ import java.util.function.BooleanSupplier;
  *
  * <p>做三件事：
  * <ol>
- *   <li><b>归零</b>：按 ▶ 后转塔自动往微动开关那一侧转，压到开关就停，角度从此已知（{@code TURRET_HOME_ANGLE_DEG}）。
- *       之后每次再压到开关，估算角度都会被拉回准确值。</li>
+ *   <li><b>归零</b>：微动开关在行程正中间（0°，正对车头）。按 ▶ 后转塔先往 {@code TURRET_HOME_DIRECTION} 那边找开关，
+ *       找不到就掉头。碰到开关先停稳，冲过头了就慢慢往回转（{@code TURRET_HOMING_SLOW_POWER}），停下来时压着开关才算完成，
+ *       角度从此已知（{@code TURRET_HOME_ANGLE_DEG}）。
+ *       之后转塔每次扫过开关，估算角度都会被拉回准确值。</li>
  *   <li><b>预瞄</b>：已归零 + 有里程计 + 知道球门位置时，摄像头看不到标签，转塔也会按里程计算出的方位角转向球门；
  *       摄像头一看到标签就交还给视觉。同时"丢失后继续转"也一直在起作用。</li>
- *   <li><b>限位</b>：压着开关还往里转、或估算角度到了行程尽头，转塔输出压成 0。</li>
+ *   <li><b>限位</b>：估算角度到了右端（开关往右 {@code TURRET_RIGHT_RANGE_DEG}）或左端（往左 {@code TURRET_LEFT_RANGE_DEG}）
+ *       还往外转，转塔输出压成 0。开关在中间，压着它不挡方向。</li>
+ *   <li><b>绕行</b>：行程 450° 比一圈长。自动瞄准时目标要是在限位外面，转塔会绕另一边转过去
+ *       （{@code TURRET_UNWIND_*}），屏幕"模式"会显示"绕另一边"。</li>
  * </ol>
  *
  * <p><b>操作 (gamepad1)：</b>
@@ -50,10 +56,10 @@ import java.util.function.BooleanSupplier;
  * <ol>
  *   <li>INIT 阶段用手按一下开关，屏幕上"开关"应该变成"按下"。不对就查接线 / 翻 {@code TURRET_SWITCH_PRESSED_IS_LOW}。</li>
  *   <li>用 LB / RB 确认方向：LB 转塔向左转。反了翻 {@code AIM_SERVO_REVERSED}。</li>
- *   <li>填 {@code TURRET_HOME_DIRECTION}（往哪边转碰到开关）、{@code TURRET_HOME_ANGLE_DEG}（压着开关时转塔的角度）、
- *       {@code TURRET_RANGE_DEG}（从开关到另一端的角度，用量角器量）。按 A 看它能不能自己找到开关。</li>
- *   <li><b>校准转速</b>：先归零，按 X，转塔以固定偏移往另一端转，到机械尽头时再按 X，
- *       屏幕给出 {@code TURRET_DEG_PER_SEC_PER_OFFSET}，填进 Constants。</li>
+ *   <li>确认 {@code TURRET_LEFT_RANGE_DEG} / {@code TURRET_RIGHT_RANGE_DEG}（从开关往左 / 往右能转多少度）。
+ *       按 A 看它能不能自己找到开关（转塔离开关越近越快）。</li>
+ *   <li><b>校准转速</b>：先归零（转塔停在开关上），按 X，转塔以固定偏移往右转，到右边机械尽头时再按 X，
+ *       屏幕按 {@code TURRET_RIGHT_RANGE_DEG} 算出 {@code TURRET_DEG_PER_SEC_PER_OFFSET}，填进 Constants。</li>
  *   <li>测预瞄：把机器人放好按 ▶（这个位置和朝向就是坐标原点），转塔归零后，把标签放进视野，按 Y 学习球门位置，
  *       填进 {@code AIM_GOAL_X / AIM_GOAL_Y}。然后开着车绕一圈，按住左扳机——标签被挡住时转塔应该仍然指向球门。</li>
  * </ol>
@@ -96,6 +102,8 @@ public class TurretPreAimTest extends LinearOpMode {
             aiming.setPreAimBearingSource(this::preAimBearing);
             homeSwitch = findHomeSwitch();
             odo = createOdometry();
+            // 延迟补偿：底盘在拍照后又转了多少（odo 在 aiming.periodic() 之前更新）
+            aiming.setChassisHeadingSource(() -> odo != null ? odo.getHeadingDegrees() : Double.NaN);
             try {
                 runTest(drive);
             } finally {
@@ -123,6 +131,7 @@ public class TurretPreAimTest extends LinearOpMode {
             telemetry.addData("瞄准舵机", aiming.hasServo()
                     ? Constants.AIM_SERVO_NAME + " OK" : "⚠ 没找到 " + Constants.AIM_SERVO_NAME);
             telemetry.addData("里程计", odo != null ? "OK" : "没有（" + odometryError + "），没有预瞄");
+            telemetry.addData("转速表", speedTableText());
             telemetry.addData("摄像头看到的标签", aiming.getDetections().size());
             telemetry.addLine("按 ▶ 开始：机器人这时的位置和朝向就是坐标原点");
             telemetry.update();
@@ -141,7 +150,7 @@ public class TurretPreAimTest extends LinearOpMode {
 
         if (homeSwitch != null) {
             turret.startHoming(0.0);
-            message = "归零中：转塔往开关转";
+            message = "归零中：转塔在找开关（在正中间）";
         } else {
             message = "没接开关：手动把转塔转到原点，按 BACK";
         }
@@ -171,28 +180,35 @@ public class TurretPreAimTest extends LinearOpMode {
             String mode;
             boolean limited = false;
             if (!Double.isNaN(homingOutput)) {
-                mode = "归零中";
+                mode = "归零中：" + homingPhaseText();
                 aiming.driveServo(homingOutput);
             } else if (calibrating) {
                 mode = "校准转速";
+                turret.cancelUnwind();
                 runCalibration(now);
             } else {
                 double wanted;
                 if (aimHeld) {
-                    mode = "自动瞄准";
-                    wanted = aiming.getTurnPower();
+                    wanted = turret.planAimOutput(aimBearing(), aiming.getTurnPower(), 1.0);
+                    mode = turret.isUnwinding() ? "自动瞄准：目标在限位外，绕另一边" : "自动瞄准";
                 } else {
+                    turret.cancelUnwind();
                     mode = "手动（LB 左 / RB 右）";
                     wanted = manualOutput(pad);
                 }
-                double allowed = turret.limitOutput(wanted, pressed);
+                double allowed = turret.limitOutput(wanted);
                 limited = wanted != 0.0 && allowed == 0.0;
-                aiming.driveServo(allowed);   // 0 = 停
+                if (aimHeld && turret.isUnwinding() && allowed != 0.0) {
+                    // 绕行：满速转过去，快到了再减速（不乘 AIM_SERVO_SPEED）
+                    aiming.driveServoOffset(turret.unwindOffset(Constants.TURRET_UNWIND_OFFSET, aiming.getServoAimSpeed()));
+                } else {
+                    aiming.driveServo(allowed);   // 0 = 停
+                }
             }
             if (wasHoming && !turret.isHoming()) {
                 message = turret.isHomed()
                         ? "归零完成"
-                        : "归零超时失败：没压到开关。查接线 / TURRET_HOME_DIRECTION / 舵机方向，再按 A 重试";
+                        : "归零失败：没找到开关（或慢回时没回到开关）。查接线 / 舵机方向 / 调大 TURRET_HOMING_*_SECONDS，再按 A 重试";
             }
             wasHoming = turret.isHoming();
             lastOffset = aiming.getServoPosition() - aiming.getServoStopPos();
@@ -211,7 +227,7 @@ public class TurretPreAimTest extends LinearOpMode {
                 message = "没接开关，不能自动归零：手动转到原点后按 BACK";
             } else {
                 turret.startHoming(now);
-                message = "归零中：转塔往开关转";
+                message = "归零中：转塔在找开关（在正中间）";
             }
         }
         if (pad.wasJustPressed(Button.B)) {
@@ -273,10 +289,10 @@ public class TurretPreAimTest extends LinearOpMode {
         calibrating = true;
         calibrationStartSeconds = now;
         calibrationResult = "";
-        message = "校准中：转塔正在往另一端转，转到机械尽头时再按 X";
+        message = "校准中：转塔正在往右转，转到右边机械尽头时再按 X";
     }
 
-    /** 每圈调：转塔离开原点，以固定的位置偏移往另一端转。 */
+    /** 每圈调：转塔从开关出发，以固定的位置偏移往右转。 */
     private void runCalibration(double now) {
         if (now - calibrationStartSeconds > CALIBRATION_MAX_SECONDS) {
             calibrating = false;
@@ -285,8 +301,7 @@ public class TurretPreAimTest extends LinearOpMode {
             message = "校准超过 " + (int) CALIBRATION_MAX_SECONDS + " 秒自动停了：转得太慢，调大 TURRET_CAL_OFFSET 再试";
             return;
         }
-        double away = Constants.TURRET_HOME_DIRECTION > 0 ? -1.0 : 1.0;
-        aiming.setServoPosition(aiming.getServoStopPos() + away * Math.abs(Constants.TURRET_CAL_OFFSET));
+        aiming.setServoPosition(aiming.getServoStopPos() - Math.abs(Constants.TURRET_CAL_OFFSET));   // 负 = 向右
     }
 
     private void finishCalibration(double now) {
@@ -294,9 +309,9 @@ public class TurretPreAimTest extends LinearOpMode {
         aiming.stopServo();
         double seconds = now - calibrationStartSeconds;
         double k = TurretTracker.calibrateDegPerSecPerOffset(
-                Constants.TURRET_RANGE_DEG, Constants.TURRET_CAL_OFFSET, seconds);
+                Constants.TURRET_RIGHT_RANGE_DEG, Constants.TURRET_CAL_OFFSET, seconds);
         calibrationResult = String.format("用了 %.2f 秒走完 %.0f°（偏移 %.3f）→ TURRET_DEG_PER_SEC_PER_OFFSET = %.0f",
-                seconds, Constants.TURRET_RANGE_DEG, Math.abs(Constants.TURRET_CAL_OFFSET), k);
+                seconds, Constants.TURRET_RIGHT_RANGE_DEG, Math.abs(Constants.TURRET_CAL_OFFSET), k);
         if (homeSwitch != null) {
             turret.startHoming(now);   // 转回开关，重新归零
             message = "校准完成，转塔回开关重新归零";
@@ -333,6 +348,18 @@ public class TurretPreAimTest extends LinearOpMode {
         }
     }
 
+    /** 这一圈自动瞄准要转多少度才对上（向左为正），给绕行判断用；没有依据时 NaN。 */
+    private double aimBearing() {
+        switch (aiming.getAimSource()) {
+            case VISION:
+                return aiming.getAimErrorDegrees();
+            case PRE_AIM:
+                return aiming.getPreAimBearingDegrees();
+            default:
+                return Double.NaN;
+        }
+    }
+
     /** 给 AimingSubsystem 的预瞄来源：摄像头现在朝向到球门的偏角（向左为正）；算不出来就 NaN。 */
     private double preAimBearing() {
         if (!preAimOn || calibrating || odo == null || !goalKnown || !turret.isHomed()) {
@@ -349,17 +376,20 @@ public class TurretPreAimTest extends LinearOpMode {
         if (!calibrationResult.isEmpty()) {
             telemetry.addData("上次校准", calibrationResult);
         }
-        telemetry.addData("模式", mode + (limited ? "  ⚠ 被限位挡住" : ""));
+        telemetry.addData("模式", mode);
+        telemetry.addData("限位", limited ? "⚠ 挡住了" : "--");
         telemetry.addData("开关", switchStatusText(pressed));
         telemetry.addData("转塔", turretStatusText());
         telemetry.addData("转塔角度（估算，向左为正）", angleText());
         telemetry.addLine();
 
         telemetry.addData("瞄准依据", sourceText());
-        if (aiming.hasTarget()) {
-            telemetry.addData("视觉偏角 / 距离", "%+.1f° / %.1f in",
-                    aiming.getBearingDegrees(), aiming.getDistanceInches());
-        }
+        telemetry.addData("视觉偏角 / 距离", aiming.hasTarget()
+                ? String.format("%+.1f° / %.1f in", aiming.getBearingDegrees(), aiming.getDistanceInches())
+                : "--");
+        telemetry.addData("延迟补偿", aiming.hasTarget()
+                ? String.format("%+.2f°（%.0f ms）", aiming.getLatencyCorrectionDegrees(), Constants.CAMERA_LATENCY_MS)
+                : "--");
         double preAim = aiming.getPreAimBearingDegrees();
         telemetry.addData("预瞄", !preAimOn ? "关"
                 : Double.isNaN(preAim) ? "没有（" + preAimBlockedReason() + "）"
@@ -394,13 +424,13 @@ public class TurretPreAimTest extends LinearOpMode {
     private String sourceText() {
         switch (aiming.getAimSource()) {
             case VISION:
-                return "视觉（看到标签）";
+                return "视觉";
             case PRE_AIM:
                 return "预瞄（里程计）";
             case LOST_HOLD:
-                return "丢失后继续转（往最后看到的一侧）";
+                return "丢失后继续转";
             default:
-                return "无（没看到标签，也没有预瞄）";
+                return "无";
         }
     }
 
@@ -412,9 +442,27 @@ public class TurretPreAimTest extends LinearOpMode {
         return (pressed ? "按下" : "松开") + raw;
     }
 
+    private String homingPhaseText() {
+        switch (turret.getHomingPhase()) {
+            case SETTLE:
+                return "碰到开关，停稳检查";
+            case CREEP:
+                return "冲过头了，慢慢回去";
+            default:
+                return "快速找开关";
+        }
+    }
+
+    private String speedTableText() {
+        if (turret.config.speedTable != null) {
+            return turret.config.speedTable.size() + " 档，来自" + TurretSpeedFile.lastSource();
+        }
+        return TurretSpeedFile.lastSource();
+    }
+
     private String turretStatusText() {
         if (turret.isHoming()) {
-            return "归零中";
+            return "归零中（" + homingPhaseText() + "）";
         }
         if (turret.hasHomingFailed()) {
             return "归零失败（超时）";
@@ -426,8 +474,12 @@ public class TurretPreAimTest extends LinearOpMode {
         if (!turret.isHomed()) {
             return "未知（先归零）";
         }
-        return String.format("%+.1f°（行程 %.0f° ~ %.0f°）",
+        String text = String.format("%+.1f°（行程 %.0f° ~ %.0f°）",
                 turret.getAngleDeg(), turret.minAngleDeg(), turret.maxAngleDeg());
+        if (turret.isUnwinding()) {
+            text += String.format("，绕行去 %+.0f°", turret.getUnwindGoalDeg());
+        }
+        return text;
     }
 
     // ==================== 硬件 / 配置 ====================
@@ -437,12 +489,21 @@ public class TurretPreAimTest extends LinearOpMode {
         TurretTracker.Config c = turret.config;
         c.homeAngleDeg = Constants.TURRET_HOME_ANGLE_DEG;
         c.homeDirection = Constants.TURRET_HOME_DIRECTION > 0 ? 1 : -1;
-        c.rangeDeg = Constants.TURRET_RANGE_DEG;
+        c.leftRangeDeg = Constants.TURRET_LEFT_RANGE_DEG;
+        c.rightRangeDeg = Constants.TURRET_RIGHT_RANGE_DEG;
         c.degPerSecPerOffset = Constants.TURRET_DEG_PER_SEC_PER_OFFSET;
+        c.speedTable = Constants.TURRET_USE_SPEED_TABLE ? aiming.getTurretSpeedTable() : null;
         c.deadbandOffset = Constants.TURRET_DEADBAND_OFFSET;
         c.homingOutput = Constants.TURRET_HOMING_POWER;
+        c.homingSlowOutput = Constants.TURRET_HOMING_SLOW_POWER;
+        c.homingSettleSeconds = Constants.TURRET_HOMING_SETTLE_SECONDS;
+        c.homingSlowTimeoutSeconds = Constants.TURRET_HOMING_SLOW_TIMEOUT_SECONDS;
         c.homingTimeoutSeconds = Constants.TURRET_HOMING_TIMEOUT_SECONDS;
         c.softLimitEnabled = Constants.TURRET_SOFT_LIMIT_ENABLED;
+        c.unwindEnabled = Constants.TURRET_UNWIND_ENABLED;
+        c.unwindMarginDeg = Constants.TURRET_UNWIND_MARGIN_DEG;
+        c.unwindArriveDeg = Constants.TURRET_UNWIND_ARRIVE_DEG;
+        c.unwindSlowdownDeg = Constants.TURRET_UNWIND_SLOWDOWN_DEG;
     }
 
     /** 开关可以配置成 Digital Device，也可以配置成 REV Touch Sensor，两种都认。 */

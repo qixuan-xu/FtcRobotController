@@ -14,6 +14,7 @@ import org.firstinspires.ftc.teamcode.sensor.RobotIMU;
 import org.firstinspires.ftc.teamcode.subsystem.DriveSubsystem;
 import org.firstinspires.ftc.teamcode.utils.DashboardField;
 import org.firstinspires.ftc.teamcode.utils.LoopDiagnostics;
+import org.firstinspires.ftc.teamcode.utils.TelemetryPadding;
 
 /**
  * Example autonomous demonstrating the command framework with encoder odometry + IMU.
@@ -29,6 +30,7 @@ public class AutoExample extends LinearOpMode {
     public void runOpMode() {
         DriveSubsystem drive = new DriveSubsystem(hardwareMap);
         LoopDiagnostics loop = new LoopDiagnostics();
+        TelemetryPadding padding = new TelemetryPadding();
         CommandScheduler scheduler = new CommandScheduler();
         try {
             drive.setSlewEnabled(false); // harmless compatibility setting; auto commands use raw drive
@@ -72,8 +74,9 @@ public class AutoExample extends LinearOpMode {
                 field.draw(odometry); // visualize the path on the dashboard
                 telemetry.addData("pose", "x %.1f  y %.1f  h %.1f",
                         odometry.getX(), odometry.getY(), odometry.getHeadingDegrees());
-                LoopDiagnostics.addCommand(telemetry, "auto ", routine);
                 loop.addTo(telemetry);
+                // 诊断的行数每一步都不一样：放最下面并补齐
+                padding.pad(telemetry, LoopDiagnostics.addCommand(telemetry, "auto ", routine));
                 telemetry.update();
             }
 

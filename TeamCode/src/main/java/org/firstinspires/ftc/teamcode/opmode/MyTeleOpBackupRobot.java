@@ -87,13 +87,22 @@ public class MyTeleOpBackupRobot extends LinearOpMode {
                     telemetry.addData("Camera", vision.getCameraState());
                     telemetry.addData("瞄准舵机", aiming.hasServo()
                             ? Constants.AIM_SERVO_NAME + " OK" : "⚠ 没找到 " + Constants.AIM_SERVO_NAME + "，只能看数据");
-                    if (aiming.isClusterMode() && aiming.hasTarget()) {
-                        telemetry.addData("看到篮子", "%s（比摄像头高 %+.1f in）",
-                                aiming.getActiveClusterName(), aiming.getActiveClusterHeightInches());
-                    } else {
-                        telemetry.addData("看到篮子", aiming.hasTarget() ? "有" : "没有");
+                    boolean found = aiming.hasTarget();
+                    telemetry.addData("看到篮子", found ? "有" : "没有");
+                    if (aiming.isClusterMode()) {
+                        telemetry.addData("篮子", found ? aiming.getActiveClusterName() : "--");
+                        telemetry.addData("比摄像头高", found
+                                ? String.format("%+.1f in", aiming.getActiveClusterHeightInches()) : "--");
                     }
                 }
+                // 按键说明只在 INIT 显示，比赛时屏幕短一点
+                telemetry.addLine();
+                telemetry.addLine("左摇杆移动，右摇杆转向");
+                telemetry.addLine("Y 开关进料 1，按住 X 转进料 2");
+                telemetry.addLine("按住 B 吐球，RB 开/关发射");
+                telemetry.addLine("十字键 上/下 调转速");
+                telemetry.addLine("按住左扳机自动瞄准");
+                telemetry.addLine("十字键 左/右 手动转瞄准舵机");
                 telemetry.update();
             }
             if (isStopRequested()) {
@@ -138,22 +147,21 @@ public class MyTeleOpBackupRobot extends LinearOpMode {
                     aiming.periodic();
                 }
 
+                // 屏幕：每一行都一直在、都很短（没数据就显示 --），翻到下面看的时候才不会跳
                 telemetry.addLine("鸡你太美");
-                telemetry.addData("Shooter (RB 切换)", shooterRequested ? "ON 转" : "OFF 刹车");
                 telemetry.addData("目标 RPM (十字键 上/下)", "%.0f", controls.shooterRpm());
                 telemetry.addData("Shooter RPM", "%.0f", shooter.getRpm());
+                telemetry.addData("Shooter (RB 切换)", shooterRequested ? "ON 转" : "OFF 刹车");
                 telemetry.addData("Shooter", shooter.isReady() ? "READY" : "NOT READY");
+                if (aiming != null) {
+                    addAimTelemetry(aiming, shooter, allianceBlue, aimHeld, manualTurn);
+                }
                 telemetry.addData("intakeMotor1 (Y 切换)", intake1Requested ? "ON" : "OFF");
                 telemetry.addData("intakeMotor2 (按住 X)", intake2Requested ? "ON" : "OFF");
                 telemetry.addData("intakeMotor2 RPM", "%.0f", intake.getMotor2Rpm());
-                telemetry.addData("操作", "左摇杆移动，右摇杆转向，Y 开关进料 1，按住 X 转进料 2，按住 B 吐球，RB 开/关发射，十字键上下调转速，"
-                        + "按住左扳机自动瞄准，十字键左右手动转瞄准舵机");
                 if (vision != null) {
                     telemetry.addData("Camera", vision.getCameraState());
                     telemetry.addData("Tags found", vision.getDetections().size());
-                }
-                if (aiming != null) {
-                    addAimTelemetry(aiming, shooter, allianceBlue, aimHeld, manualTurn);
                 }
                 loop.addTo(telemetry);
                 telemetry.update();
@@ -181,31 +189,31 @@ public class MyTeleOpBackupRobot extends LinearOpMode {
         }
     }
 
+    /** 行数固定：看不到目标时显示 --，不增减行。 */
     private void addAimTelemetry(AimingSubsystem aiming, ShooterSubsystem shooter, boolean allianceBlue,
                                  boolean aimHeld, int manualTurn) {
-        telemetry.addData("瞄准", aimHeld ? "自动对准中（按住左扳机）"
-                : manualTurn != 0 ? "手动转（十字键）" : "松开");
-        if (!aiming.hasServo()) {
-            telemetry.addData("⚠ 瞄准舵机", "没找到 " + Constants.AIM_SERVO_NAME + "，舵机不会转");
+        boolean found = aiming.hasTarget();
+        telemetry.addData("整机发射就绪", aiming.isReadyToShoot(shooter) ? "★ READY ★" : "WAITING");
+        telemetry.addData("对准", aiming.isAligned() ? "READY [已对准]" : "NOT ALIGNED");
+        telemetry.addData("瞄准", aimHeld ? "自动对准中" : manualTurn != 0 ? "手动转" : "松开");
+        if (!aiming.hasServo()) { // 配置问题，整场都不变
+            telemetry.addData("⚠ 瞄准舵机", "没找到 " + Constants.AIM_SERVO_NAME);
         }
         if (aiming.isClusterMode()) {
-            telemetry.addData("目标篮子", "%s 联盟 / 锁定 %s", allianceBlue ? "蓝" : "红",
-                    aiming.hasTarget()
-                            ? String.format("%s（比摄像头高 %+.1f in）",
-                                    aiming.getActiveClusterName(), aiming.getActiveClusterHeightInches())
-                            : "NONE");
+            telemetry.addData("联盟", allianceBlue ? "蓝" : "红");
+            telemetry.addData("锁定篮子", found ? aiming.getActiveClusterName() : "--");
         } else {
-            telemetry.addData("目标 Tag", "%d / 锁定 %s", aiming.getTargetTagId(),
-                    aiming.getActiveMatchedTagId() != -1 ? String.valueOf(aiming.getActiveMatchedTagId()) : "NONE");
+            telemetry.addData("目标 / 锁定 Tag", "%d / %s", aiming.getTargetTagId(),
+                    aiming.getActiveMatchedTagId() != -1 ? String.valueOf(aiming.getActiveMatchedTagId()) : "--");
         }
-        if (aiming.hasTarget()) {
-            telemetry.addData("偏差", "%+.2f°（容差 ±%.1f）  距离 %.1f in",
-                    aiming.getAimErrorDegrees(), Constants.AIM_HEADING_TOLERANCE_DEG, aiming.getDistanceInches());
-        } else {
-            telemetry.addData("目标", "NO [未找到]"
-                    + (aiming.getAimSource() == AimFallbackPolicy.Source.LOST_HOLD ? " → 往最后消失的那边转" : ""));
+        telemetry.addData("偏差", found ? String.format("%+.2f°（容差 ±%.1f）",
+                aiming.getAimErrorDegrees(), Constants.AIM_HEADING_TOLERANCE_DEG) : "--");
+        telemetry.addData("距离", found ? String.format("%.1f in", aiming.getDistanceInches()) : "--");
+        if (aiming.isClusterMode()) {
+            telemetry.addData("比摄像头高", found
+                    ? String.format("%+.1f in", aiming.getActiveClusterHeightInches()) : "--");
         }
-        telemetry.addData("对准", aiming.isAligned() ? "READY [已对准]" : "NOT ALIGNED");
-        telemetry.addData("整机发射就绪", aiming.isReadyToShoot(shooter) ? "★★★ READY TO SHOOT ★★★" : "WAITING");
+        telemetry.addData("丢失后找回",
+                aiming.getAimSource() == AimFallbackPolicy.Source.LOST_HOLD ? "正在转" : "--");
     }
 }

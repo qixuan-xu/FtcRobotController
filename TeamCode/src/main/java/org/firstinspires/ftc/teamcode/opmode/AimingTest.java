@@ -9,6 +9,7 @@ import org.firstinspires.ftc.teamcode.subsystem.AimingSubsystem;
 import org.firstinspires.ftc.teamcode.subsystem.DriveSubsystem;
 import org.firstinspires.ftc.teamcode.subsystem.ShooterSubsystem;
 import org.firstinspires.ftc.teamcode.utils.MathUtils;
+import org.firstinspires.ftc.teamcode.utils.TelemetryPadding;
 import org.firstinspires.ftc.teamcode.vision.AprilTagVision;
 import org.firstinspires.ftc.vision.apriltag.AprilTagDetection;
 import org.firstinspires.ftc.vision.apriltag.AprilTagGameDatabase;
@@ -71,6 +72,7 @@ public class AimingTest extends LinearOpMode {
         boolean xPressed = false;
         boolean yPressed = false;
 
+        TelemetryPadding padding = new TelemetryPadding();
         while (opModeIsActive()) {
             // 运行子系统的 periodic 逻辑
             aiming.periodic();
@@ -136,17 +138,19 @@ public class AimingTest extends LinearOpMode {
             telemetry.addData("Auto Turn", "%.3f", automaticTurn);
             telemetry.addData("Wheel Command", "FL %+.2f  FR %+.2f  RL %+.2f  RR %+.2f",
                     wheelPowers[0], wheelPowers[1], wheelPowers[2], wheelPowers[3]);
-            addTagPositions(aiming.getDetections());
             telemetry.addData("设定目标 ID (Set Target)", aiming.getTargetTagId());
             telemetry.addData("实际锁定 Tag ID (Active Lock)", aiming.getActiveMatchedTagId() != -1 ? aiming.getActiveMatchedTagId() : "NONE");
             telemetry.addData("目标捕获 (Has Target)", aiming.hasTarget() ? "YES [已锁定]" : "NO [未找到]");
 
-            if (aiming.hasTarget()) {
-                telemetry.addData("直线距离 (Distance)", "%.2f in", aiming.getDistanceInches());
-                telemetry.addData("角度偏差 (Bearing)", "%.2f deg", aiming.getBearingDegrees());
-                telemetry.addData("推荐发射转速 (Rec. RPM)", "%.0f RPM", aiming.calculateRecommendedRpm(aiming.getDistanceInches()));
-                telemetry.addData("推荐俯仰角度 (Rec. Pitch)", "%.3f", aiming.calculateRecommendedPitch(aiming.getDistanceInches()));
-            }
+            boolean found = aiming.hasTarget();
+            telemetry.addData("直线距离 (Distance)", found
+                    ? String.format("%.2f in", aiming.getDistanceInches()) : "--");
+            telemetry.addData("角度偏差 (Bearing)", found
+                    ? String.format("%.2f deg", aiming.getBearingDegrees()) : "--");
+            telemetry.addData("推荐发射转速 (Rec. RPM)", found
+                    ? String.format("%.0f RPM", aiming.calculateRecommendedRpm(aiming.getDistanceInches())) : "--");
+            telemetry.addData("推荐俯仰角度 (Rec. Pitch)", found
+                    ? String.format("%.3f", aiming.calculateRecommendedPitch(aiming.getDistanceInches())) : "--");
 
             telemetry.addData("底盘是否对准 (Aligned)", aiming.isAligned() ? "READY [已对准]" : "NOT ALIGNED");
             telemetry.addData("俯仰舵机位置 (Pitch Servo)", "%.3f", aiming.getPitchPosition());
@@ -156,6 +160,7 @@ public class AimingTest extends LinearOpMode {
                 telemetry.addData("整机发射就绪 (Ready To Shoot)", aiming.isReadyToShoot(shooter) ? "★★★ READY TO SHOOT ★★★" : "WAITING");
             }
 
+            padding.pad(telemetry, addTagPositions(aiming.getDetections()));
             telemetry.update();
             sleep(20);
         }
@@ -174,8 +179,10 @@ public class AimingTest extends LinearOpMode {
                 .build();
     }
 
-    private void addTagPositions(List<AprilTagDetection> detections) {
+    /** @return 写了几行 */
+    private int addTagPositions(List<AprilTagDetection> detections) {
         telemetry.addData("AprilTags (camera)", detections.size());
+        int lines = 1;
         for (AprilTagDetection detection : detections) {
             AprilTagPoseFtc pose = detection.ftcPose;
             if (detection instanceof AprilTagSingleDetection) {
@@ -187,7 +194,9 @@ public class AimingTest extends LinearOpMode {
                 } else {
                     telemetry.addData(label, "X %+.1f  Y %+.1f  Z %+.1f in", pose.x, pose.y, pose.z);
                 }
+                lines++;
             }
         }
+        return lines;
     }
 }

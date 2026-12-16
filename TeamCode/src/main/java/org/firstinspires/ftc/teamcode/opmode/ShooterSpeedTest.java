@@ -228,14 +228,14 @@ public class ShooterSpeedTest extends LinearOpMode {
                 telemetry.addData("飞轮", on ? "ON 转" : "OFF 刹车");
                 telemetry.addData("目标转速", "%.0f RPM", targetRpm);
                 telemetry.addData("实际转速", "%.0f RPM", rpm);
-                if (on) {
-                    telemetry.addData("差值", "%+.0f RPM", rpm - targetRpm);
-                    telemetry.addData("状态", shooter.isReady() ? "READY 可以送球" : "还没到速");
-                    telemetry.addData("到速用时", readySeconds >= 0 ? String.format("%.2f s", readySeconds) : "还没到速");
-                    telemetry.addData("最高转速 / 过冲", "%.0f / %+.0f RPM", peakRpm, peakRpm - targetRpm);
-                    telemetry.addData("到速后最低（打球掉速）",
-                            Double.isNaN(dipRpm) ? "-" : String.format("%.0f RPM（%+.0f）", dipRpm, dipRpm - targetRpm));
-                }
+                // 关着的时候也保留这几行（显示 --），屏幕不跳
+                telemetry.addData("差值", on ? String.format("%+.0f RPM", rpm - targetRpm) : "--");
+                telemetry.addData("状态", !on ? "--" : shooter.isReady() ? "READY 可以送球" : "还没到速");
+                telemetry.addData("到速用时", on && readySeconds >= 0 ? String.format("%.2f s", readySeconds) : "--");
+                telemetry.addData("最高转速 / 过冲", on
+                        ? String.format("%.0f / %+.0f RPM", peakRpm, peakRpm - targetRpm) : "--");
+                telemetry.addData("到速后最低（打球掉速）", on && !Double.isNaN(dipRpm)
+                        ? String.format("%.0f RPM（%+.0f）", dipRpm, dipRpm - targetRpm) : "--");
                 telemetry.addData("ticks/s 目标 / 实际", "%.0f / %.0f",
                         targetRpm * ticksPerRpm, shooter.getEncoderTicksPerSecond());
                 telemetry.addData("电池", "%.2f V", batteryVoltage());

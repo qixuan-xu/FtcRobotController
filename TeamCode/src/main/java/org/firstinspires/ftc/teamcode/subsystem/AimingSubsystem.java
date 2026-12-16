@@ -7,6 +7,7 @@ import org.firstinspires.ftc.teamcode.control.PID;
 import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.utils.GoalBearing;
 import org.firstinspires.ftc.teamcode.utils.MathUtils;
+import org.firstinspires.ftc.teamcode.utils.TurretSpeedFile;
 import org.firstinspires.ftc.teamcode.vision.AprilTagVision;
 import org.firstinspires.ftc.vision.apriltag.AprilTagClusterDetection;
 import org.firstinspires.ftc.vision.apriltag.AprilTagDetection;
@@ -44,6 +45,9 @@ import java.util.function.DoubleSupplier;
  *   <li><b>发射就绪判据</b>：综合判断目标可见、角度对准、俯仰到位、飞轮转速达标。</li>
  *   <li><b>看不到目标时</b>（见 {@link AimFallbackPolicy}）：有预瞄来源（{@link #setPreAimBearingSource}）就按预瞄方位角转；
  *       否则目标刚从视野边缘跑出去时，往它最后出现的那一侧继续慢慢转；都没有就不转。看到目标后立刻交还给视觉。</li>
+ *   <li><b>摄像头延迟补偿</b>（见 {@link CameraLatencyCompensator}）：画面是 {@code CAMERA_LATENCY_MS} 之前拍的，
+ *       {@link #getBearingDegrees()} 已经减掉了这段时间里摄像头又转过的角度（转塔按舵机指令估算，底盘用
+ *       {@link #setChassisHeadingSource} 给的航向）。画面里的原始值见 {@link #getRawBearingDegrees()}。</li>
  * </ol>
  */
 public class AimingSubsystem implements Subsystem, AutoCloseable {
@@ -94,6 +98,21 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
     private double servoStopPos = Constants.AIM_SERVO_STOP_POS;
 
     private long lastTimeNano;
+    private double nowSeconds;
+
+    // 摄像头延迟补偿
+    private final CameraLatencyCompensator latency = new CameraLatencyCompensator();
+    /** 上一圈 {@link #driveServo} 发给转塔舵机的位置偏移（+ = 向左转）；舵机被当位置舵机用时是 0。 */
+    private double commandedTurretOffset;
+    /** 按舵机指令累加的转塔角度（度，向左为正）。只用来算短时间内转了多少，漂了没关系。 */
+    private double turretTurnDeg;
+    /** 实测的转塔转速表（null = 用 TURRET_DEG_PER_SEC_PER_OFFSET 线性估算）。 */
+    private TurretSpeedTable turretSpeedTable;
+    private DoubleSupplier chassisHeadingSource;
+    private double lastChassisHeadingDeg = Double.NaN;
+    /** 底盘航向展开成连续值（跨过 ±180° 不跳）。 */
+    private double chassisTurnDeg;
+    private double rawBearingDegrees;
 
     /**
      * 从 HardwareMap 初始化视觉和舵机。
@@ -137,6 +156,7 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
         this.autoPitchEnabled = Constants.AIM_AUTO_PITCH_ENABLED;
         this.pitchPosition = Constants.AIM_SERVO_DEFAULT_POS;
         this.lastTimeNano = System.nanoTime();
+        this.turretSpeedTable = TurretSpeedFile.loadIfEnabled();
 
         if (aimServo != null) {
             aimServo.setPosition(pitchPosition);
@@ -171,6 +191,8 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
             dt = MAX_DT_SECONDS;
         }
 
+        nowSeconds = now / 1_000_000_000.0;
+        updateCameraHeading(dt);
         updateVisionTarget();
 
         fallback.configureLostHold(Constants.AIM_LOST_SEARCH_ENABLED,
@@ -191,6 +213,41 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
         } else if (targetFound && autoPitchEnabled) {
             setPitchPosition(calculateRecommendedPitch(distanceInches));
         }
+    }
+
+    /**
+     * 记下这一圈摄像头朝向：转塔按上一圈的舵机指令累加（这一圈 dt 里舵机就是按那个指令在转），
+     * 底盘用航向来源（有的话）。
+     */
+    private void updateCameraHeading(double dt) {
+        turretTurnDeg += TurretSpeedTable.degPerSec(turretSpeedTable, commandedTurretOffset,
+                Constants.TURRET_DEG_PER_SEC_PER_OFFSET, Constants.TURRET_DEADBAND_OFFSET) * dt;
+
+        if (chassisHeadingSource != null) {
+            double heading = chassisHeadingSource.getAsDouble();
+            if (!Double.isNaN(heading) && !Double.isInfinite(heading)) {
+                if (!Double.isNaN(lastChassisHeadingDeg)) {
+                    chassisTurnDeg += MathUtils.normalizeAngle(heading - lastChassisHeadingDeg);
+                }
+                lastChassisHeadingDeg = heading;
+            }
+        }
+        latency.recordHeading(nowSeconds, turretTurnDeg + chassisTurnDeg);
+    }
+
+    /** 把选中目标的原始 bearing 按拍照到现在摄像头转过的角度修正。 */
+    private double compensatedBearing(AprilTagDetection detection) {
+        rawBearingDegrees = detection.ftcPose.bearing;
+        if (!Constants.AIM_LATENCY_COMP_ENABLED) {
+            latency.clearFrame();
+            return rawBearingDegrees;
+        }
+        long frameId = detection.frameAcquisitionNanoTime;
+        if (frameId == 0L) {
+            frameId = System.nanoTime();   // SDK 没给帧时间：每圈都当新帧，至少按固定延迟补
+        }
+        latency.onFrame(frameId, nowSeconds, Constants.CAMERA_LATENCY_MS / 1000.0);
+        return latency.compensate(rawBearingDegrees);
     }
 
     /** 按这一圈的依据算转向输出 [-1, 1]（正 = 向左）。已对准或没有依据时返回 0 并清 PID。 */
@@ -233,6 +290,7 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
         if (vision == null) {
             targetFound = false;
             activeMatchedTagId = -1;
+            latency.clearFrame();
             return;
         }
 
@@ -288,14 +346,16 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
             activeMatchedTagId = (bestDetection instanceof AprilTagSingleDetection)
                     ? ((AprilTagSingleDetection) bestDetection).id : -1;
             distanceInches = pose.range;
-            bearingDegrees = pose.bearing;
+            bearingDegrees = compensatedBearing(bestDetection);
             yawDegrees = pose.yaw;
         } else {
             targetFound = false;
             activeMatchedTagId = -1;
             distanceInches = 0.0;
             bearingDegrees = 0.0;
+            rawBearingDegrees = 0.0;
             yawDegrees = 0.0;
+            latency.clearFrame();
         }
     }
 
@@ -326,7 +386,7 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
             activeClusterName = names[best];
             activeClusterHeightInches = heights[best];
             distanceInches = pose.range;
-            bearingDegrees = pose.bearing;
+            bearingDegrees = compensatedBearing(clusters.get(best));
             yawDegrees = pose.yaw;
         } else {
             targetFound = false;
@@ -334,7 +394,9 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
             activeClusterHeightInches = 0.0;
             distanceInches = 0.0;
             bearingDegrees = 0.0;
+            rawBearingDegrees = 0.0;
             yawDegrees = 0.0;
+            latency.clearFrame();
         }
     }
 
@@ -472,9 +534,32 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
         return distanceInches;
     }
 
-    /** @return 相对目标的偏角（度，正表示目标在视野左侧，负表示在右侧，和 FTC 的 bearing 一致），无目标时返回 0 */
+    /**
+     * @return 相对目标的偏角（度，正表示目标在视野左侧，负表示在右侧，和 FTC 的 bearing 一致），无目标时返回 0。
+     *         已做摄像头延迟补偿：是"摄像头现在朝向"到目标的偏角，不是拍照那一刻的。
+     */
     public double getBearingDegrees() {
         return bearingDegrees;
+    }
+
+    /** @return 画面里的原始偏角（度，向左为正，没做延迟补偿），无目标时返回 0 */
+    public double getRawBearingDegrees() {
+        return rawBearingDegrees;
+    }
+
+    /** @return 延迟补偿减掉了多少度（= 原始偏角 - 补偿后偏角），无目标或关了补偿时返回 0 */
+    public double getLatencyCorrectionDegrees() {
+        return targetFound ? rawBearingDegrees - bearingDegrees : 0.0;
+    }
+
+    /**
+     * 底盘航向来源（度，<b>逆时针 / 向左为正</b>，比如 {@code odo::getHeadingDegrees}），用于延迟补偿里
+     * "拍照后底盘又转了多少"。返回 NaN 表示这一圈不知道。传 null 关闭（只补转塔）。
+     * 摄像头装在底盘上、靠转底盘对准（{@code AimCommand}）时一定要给，否则底盘转动不会被补偿。
+     */
+    public void setChassisHeadingSource(DoubleSupplier source) {
+        this.chassisHeadingSource = source;
+        this.lastChassisHeadingDeg = Double.NaN;
     }
 
     /**
@@ -485,7 +570,20 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
         if (!targetFound) {
             return 0.0;
         }
-        return GoalBearing.exitOffsetDegrees(Constants.AIM_EXIT_LEFT_OF_CAMERA_CM / 2.54, distanceInches);
+        return GoalBearing.exitOffsetDegrees(Constants.AIM_EXIT_LEFT_OF_CAMERA_CM / 2.54, distanceInches)
+                - Constants.AIM_CAMERA_YAW_DEG;   // 摄像头往左偏 → 对准时目标在画面右边（偏角为负）
+    }
+
+    /**
+     * 手动把出球口对准目标时调用：按现在看到的偏角反推 {@code AIM_CAMERA_YAW_DEG} 该填多少（度，摄像头往左偏为正）。
+     * 没有目标时返回 NaN。
+     */
+    public double getMeasuredCameraYawDegrees() {
+        if (!targetFound) {
+            return Double.NaN;
+        }
+        return GoalBearing.exitOffsetDegrees(Constants.AIM_EXIT_LEFT_OF_CAMERA_CM / 2.54, distanceInches)
+                - bearingDegrees;
     }
 
     /** @return 离"该有的偏角"还差多少（度，向左为正）：摄像头里的偏角 - 补偿后该有的偏角。PID 要把它压到 0。 */
@@ -540,7 +638,27 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
         if (out != 0.0) {
             offset = Math.copySign(Math.max(Math.abs(out) * servoAimSpeed, servoMinOffset), out);
         }
-        setPitchPosition(servoStopPos + offset);
+        applyServoPosition(servoStopPos + offset);
+        commandedTurretOffset = pitchPosition - servoStopPos;   // 限位后的实际偏移，延迟补偿按它估算转塔转了多少
+    }
+
+    /** 换转塔转速表（null = 用线性系数），比如测完新表后不重开程序就生效。 */
+    public void setTurretSpeedTable(TurretSpeedTable table) {
+        this.turretSpeedTable = table;
+    }
+
+    /** @return 正在用的转塔转速表；null = 用线性系数。 */
+    public TurretSpeedTable getTurretSpeedTable() {
+        return turretSpeedTable;
+    }
+
+    /**
+     * 直接按位置偏移转（位置 = 停止位置 + offset，正 = 向左），不乘 {@code AIM_SERVO_SPEED}。
+     * 比如转塔绕行时要满速（offset 0.5 → 位置 1.0 / 0.0）。延迟补偿照样按它算转塔转了多少。
+     */
+    public void driveServoOffset(double offset) {
+        applyServoPosition(servoStopPos + offset);
+        commandedTurretOffset = pitchPosition - servoStopPos;
     }
 
     /** 让舵机停下（发停止位置）。OpMode 结束前一定要调，免得连续旋转舵机一直转。 */
@@ -624,6 +742,11 @@ public class AimingSubsystem implements Subsystem, AutoCloseable {
      * @param position 舵机位置 [0.0, 1.0]
      */
     public void setPitchPosition(double position) {
+        applyServoPosition(position);
+        commandedTurretOffset = 0.0;   // 当位置舵机用：不是转速，延迟补偿不按它累加转塔角度
+    }
+
+    private void applyServoPosition(double position) {
         this.pitchPosition = MathUtils.clamp(position, Constants.AIM_SERVO_MIN_POS, Constants.AIM_SERVO_MAX_POS);
         if (aimServo != null) {
             aimServo.setPosition(this.pitchPosition);

@@ -12,6 +12,7 @@ import org.firstinspires.ftc.teamcode.sensor.Odometry;
 import org.firstinspires.ftc.teamcode.sensor.RobotIMU;
 import org.firstinspires.ftc.teamcode.subsystem.DriveSubsystem;
 import org.firstinspires.ftc.teamcode.utils.LoopDiagnostics;
+import org.firstinspires.ftc.teamcode.utils.TelemetryPadding;
 
 /**
  * 自动模板 —— 复制这个开始写你自己的 Autonomous。
@@ -28,6 +29,7 @@ public class MyAuto extends LinearOpMode {
         // ① 初始化
         DriveSubsystem drive = new DriveSubsystem(hardwareMap);
         LoopDiagnostics loop = new LoopDiagnostics();
+        TelemetryPadding padding = new TelemetryPadding();
         CommandScheduler scheduler = new CommandScheduler();
         try {
             drive.setSlewEnabled(false);              // 可省略：自动命令已走 raw drive
@@ -93,8 +95,9 @@ public class MyAuto extends LinearOpMode {
                 telemetry.addLine("有啥不对的别自己改代码 找Allen去");
                 telemetry.addData("位置", "x %.1f  y %.1f  h %.1f",
                         odo.getX(), odo.getY(), odo.getHeadingDegrees());
-                LoopDiagnostics.addCommand(telemetry, "auto ", routine);
                 loop.addTo(telemetry);
+                // 诊断的行数每一步都不一样：放最下面并补齐
+                padding.pad(telemetry, LoopDiagnostics.addCommand(telemetry, "auto ", routine));
                 telemetry.update();
             }
 

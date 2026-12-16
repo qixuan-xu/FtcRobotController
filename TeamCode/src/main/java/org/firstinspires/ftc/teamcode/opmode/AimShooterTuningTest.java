@@ -18,6 +18,7 @@ import org.firstinspires.ftc.teamcode.subsystem.IntakeSubsystemForPrimeRobot;
 import org.firstinspires.ftc.teamcode.subsystem.ShooterSubsystem;
 import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.utils.LoopDiagnostics;
+import org.firstinspires.ftc.teamcode.utils.TelemetryPadding;
 import org.firstinspires.ftc.teamcode.utils.MathUtils;
 import org.firstinspires.ftc.teamcode.vision.AprilTagVision;
 import org.firstinspires.ftc.vision.apriltag.AprilTagClusterDetection;
@@ -129,6 +130,7 @@ public class AimShooterTuningTest extends LinearOpMode {
         GamepadEx pad = new GamepadEx(gamepad1);
         Toggle spinning = new Toggle(false);
         LoopDiagnostics loop = new LoopDiagnostics();
+        TelemetryPadding padding = new TelemetryPadding();
 
         targetRpm = Constants.SHOOTER_TARGET_RPM;
         if (shooter != null) {
@@ -245,7 +247,8 @@ public class AimShooterTuningTest extends LinearOpMode {
                 aiming.setServoAimActive(aimHeld);
                 double stick = Math.abs(gamepad1.right_stick_x) > STICK_DEADZONE ? gamepad1.right_stick_x : 0.0;
                 if (!aimHeld) {
-                    aiming.driveServo(stick);   // 摇杆回中就是 0 → 舵机停
+                    // 代码里正 = 向左，摇杆往右是正 → 取反，摇杆往哪推转塔就往哪转。摇杆回中就是 0 → 舵机停
+                    aiming.driveServo(-stick);
                 }
                 aiming.periodic();
 
@@ -295,50 +298,47 @@ public class AimShooterTuningTest extends LinearOpMode {
                 }
 
                 // ================= 屏幕 =================
+                // 每一行都一直在、都很短（没数据就显示 --），翻到下面看的时候才不会跳
                 // 瞄准
-                telemetry.addData("瞄准", aimHeld ? "按住中：舵机自动对准" : "松开：右摇杆手动转舵机");
-                telemetry.addData("舵机", aiming.hasServo()
-                                ? String.format("%s  指令 %.3f（%s）  方向 %s", Constants.AIM_SERVO_NAME,
-                                        aiming.getServoPosition(), motionText(),
-                                        aiming.isServoReversed() ? "REVERSE 反" : "FORWARD 正")
-                                : "⚠ 没找到 " + Constants.AIM_SERVO_NAME);
-                if (aiming.isClusterMode()) {
-                    telemetry.addData("目标篮子", "%s 联盟 / 锁定 %s", allianceBlue ? "蓝" : "红",
-                            aiming.hasTarget()
-                                    ? String.format("%s（比摄像头高 %+.1f in）",
-                                            aiming.getActiveClusterName(), aiming.getActiveClusterHeightInches())
-                                    : "NONE");
-                } else {
-                    telemetry.addData("设定 Tag / 实际锁定", "%d / %s", aiming.getTargetTagId(),
-                            aiming.getActiveMatchedTagId() != -1 ? String.valueOf(aiming.getActiveMatchedTagId()) : "NONE");
-                }
-                if (aiming.hasTarget()) {
-                    telemetry.addData("角度偏差", "%+.2f deg（容差 ±%.1f）= 摄像头里偏角 %+.2f - 出球口补偿 %+.2f",
-                            aiming.getAimErrorDegrees(), Constants.AIM_HEADING_TOLERANCE_DEG,
-                            aiming.getBearingDegrees(), aiming.getDesiredBearingDegrees());
-                    telemetry.addData("直线距离 (Distance)", "%.2f in", aiming.getDistanceInches());
-                    telemetry.addData("PID 输出", "%+.3f", aiming.getTurnPower());
-                    telemetry.addData("推荐转速 (Rec. RPM)", "%.0f RPM",
-                            aiming.calculateRecommendedRpm(aiming.getDistanceInches()));
-                } else {
-                    telemetry.addData("目标", "NO [未找到] → %s", lostSourceText());
-                }
+                boolean found = aiming.hasTarget();
+                telemetry.addData("瞄准", aimHeld ? "舵机自动对准" : "右摇杆手动转");
                 telemetry.addData("对准 (Aligned)", aiming.isAligned() ? "READY [已对准]" : "NOT ALIGNED");
-                addTagPositions(aiming.getDetections());
+                if (aiming.isClusterMode()) {
+                    telemetry.addData("联盟", allianceBlue ? "蓝" : "红");
+                    telemetry.addData("锁定篮子", found ? aiming.getActiveClusterName() : "--");
+                } else {
+                    telemetry.addData("设定 / 锁定 Tag", "%d / %s", aiming.getTargetTagId(),
+                            aiming.getActiveMatchedTagId() != -1 ? String.valueOf(aiming.getActiveMatchedTagId()) : "--");
+                }
+                telemetry.addData("角度偏差", found ? String.format("%+.2f°（容差 ±%.1f）",
+                        aiming.getAimErrorDegrees(), Constants.AIM_HEADING_TOLERANCE_DEG) : "--");
+                telemetry.addData("偏角 / 出球口补偿", found ? String.format("%+.2f / %.2f",
+                        aiming.getBearingDegrees(), aiming.getDesiredBearingDegrees()) : "--");
+                telemetry.addData("直线距离", found ? String.format("%.2f in", aiming.getDistanceInches()) : "--");
+                telemetry.addData("实测摄像头偏航", found ? String.format("%+.1f°（手动对准后填进 AIM_CAMERA_YAW_DEG，现在 %+.1f）",
+                        aiming.getMeasuredCameraYawDegrees(), Constants.AIM_CAMERA_YAW_DEG) : "--");
+                telemetry.addData("PID 输出", "%+.3f", aiming.getTurnPower());
+                telemetry.addData("推荐转速", found
+                        ? String.format("%.0f RPM", aiming.calculateRecommendedRpm(aiming.getDistanceInches())) : "--");
+                telemetry.addData("丢失时", found ? "--" : lostSourceText());
+                telemetry.addData("舵机指令", aiming.hasServo()
+                        ? String.format("%.3f（%s）", aiming.getServoPosition(), motionText())
+                        : "⚠ 没找到 " + Constants.AIM_SERVO_NAME);
+                telemetry.addData("舵机方向", aiming.isServoReversed() ? "REVERSE 反" : "FORWARD 正");
                 telemetry.addLine();
 
                 // 飞轮
                 if (shooter != null) {
                     telemetry.addData("飞轮", on ? "ON 转" : "OFF 刹车");
-                    telemetry.addData("目标 / 实际转速", "%.0f / %.0f RPM（差 %+.0f）", targetRpm, rpm, rpm - targetRpm);
-                    if (on) {
-                        telemetry.addData("状态", shooter.isReady() ? "READY 可以送球" : "还没到速");
-                        telemetry.addData("到速用时", readySeconds >= 0 ? String.format("%.2f s", readySeconds) : "还没到速");
-                        telemetry.addData("最高转速 / 过冲", "%.0f / %+.0f RPM", peakRpm, peakRpm - targetRpm);
-                        telemetry.addData("到速后最低（打球掉速）",
-                                Double.isNaN(dipRpm) ? "-" : String.format("%.0f RPM（%+.0f）", dipRpm, dipRpm - targetRpm));
-                    }
-                    telemetry.addData("整机发射就绪", aiming.isReadyToShoot(shooter) ? "★★★ READY TO SHOOT ★★★" : "WAITING");
+                    telemetry.addData("目标 / 实际转速", "%.0f / %.0f RPM", targetRpm, rpm);
+                    telemetry.addData("差值", "%+.0f RPM", rpm - targetRpm);
+                    telemetry.addData("状态", !on ? "--" : shooter.isReady() ? "READY 可以送球" : "还没到速");
+                    telemetry.addData("到速用时", on && readySeconds >= 0 ? String.format("%.2f s", readySeconds) : "--");
+                    telemetry.addData("最高 / 过冲", on
+                            ? String.format("%.0f / %+.0f", peakRpm, peakRpm - targetRpm) : "--");
+                    telemetry.addData("打球掉速最低", on && !Double.isNaN(dipRpm)
+                            ? String.format("%.0f（%+.0f）", dipRpm, dipRpm - targetRpm) : "--");
+                    telemetry.addData("整机发射就绪", aiming.isReadyToShoot(shooter) ? "★ READY ★" : "WAITING");
                     telemetry.addData("电池", "%.2f V", batteryVoltage());
                     if (!Constants.SHOOTER_USE_VELOCITY) {
                         telemetry.addLine("⚠ 固定功率模式，调转速 / PIDF 不起作用");
@@ -366,6 +366,8 @@ public class AimShooterTuningTest extends LinearOpMode {
                             targetRpm, shooterPidf[0], shooterPidf[1], shooterPidf[2], shooterPidf[3]);
                 }
                 loop.addTo(telemetry);
+                // 标签列表行数忽多忽少：放最下面并补齐
+                padding.pad(telemetry, addTagPositions(aiming.getDetections()));
                 telemetry.update();
 
                 if (dash != null) {
@@ -467,11 +469,11 @@ public class AimShooterTuningTest extends LinearOpMode {
     private String lostSourceText() {
         switch (aiming.getAimSource()) {
             case PRE_AIM:
-                return String.format("预瞄（里程计方位角 %+.1f°）", aiming.getPreAimBearingDegrees());
+                return String.format("预瞄 %+.1f°", aiming.getPreAimBearingDegrees());
             case LOST_HOLD:
-                return "继续往最后看到的一侧转（找回目标）";
+                return "往最后一侧找";
             default:
-                return "不动（没有依据）";
+                return "不动";
         }
     }
 
@@ -482,7 +484,7 @@ public class AimShooterTuningTest extends LinearOpMode {
         if (Math.abs(pos - stop) < 1e-6) {
             return "停";
         }
-        return pos > stop ? "往位置大的一边转" : "往位置小的一边转";
+        return pos > stop ? "往大转" : "往小转";
     }
 
     private void setShooterPidf(int index, double value) {
@@ -605,33 +607,36 @@ public class AimShooterTuningTest extends LinearOpMode {
         return Double.isInfinite(min) ? 0 : min;
     }
 
-    private void addTagPositions(List<AprilTagDetection> detections) {
+    /** @return 写了几行 */
+    private int addTagPositions(List<AprilTagDetection> detections) {
         telemetry.addData("AprilTags (camera)", detections.size());
+        int lines = 1;
         for (AprilTagDetection detection : detections) {
             AprilTagPoseFtc pose = detection.ftcPose;
             if (detection instanceof AprilTagSingleDetection) {
                 AprilTagSingleDetection tag = (AprilTagSingleDetection) detection;
                 String label = "Tag #" + tag.id;
                 if (pose == null) {
-                    telemetry.addData(label, "Center %.0f, %.0f px (no 3D pose)",
-                            tag.center.x, tag.center.y);
+                    telemetry.addData(label, "%.0f, %.0f px (no 3D)", tag.center.x, tag.center.y);
                 } else {
                     telemetry.addData(label, "X %+.1f  Y %+.1f  Z %+.1f in", pose.x, pose.y, pose.z);
                 }
+                lines++;
             } else if (detection instanceof AprilTagClusterDetection) {
                 AprilTagClusterDetection cluster = (AprilTagClusterDetection) detection;
                 String name = cluster.metadata.name;
                 if (pose == null) {
-                    telemetry.addData("篮子 " + name, "(no 3D pose)");
+                    telemetry.addData(name, "(no 3D pose)");
+                    lines++;
                 } else {
                     double height = BasketSelector.heightAboveCamera(pose.y, pose.z, Constants.AIM_CAMERA_PITCH_DEG);
-                    telemetry.addData("篮子 " + name,
-                            "找到 %d%%  比摄像头高 %+.1f in  距离 %.1f in  偏角 %+.1f°  %s",
-                            cluster.percentClusterFound, height, pose.range, pose.bearing,
-                            clusterNote(name, height));
+                    telemetry.addData(name, "高 %+.1f  距 %.1f  偏 %+.1f°", height, pose.range, pose.bearing);
+                    telemetry.addData("  └", "%d%%  %s", cluster.percentClusterFound, clusterNote(name, height));
+                    lines += 2;
                 }
             }
         }
+        return lines;
     }
 
     /** 这个标签组为什么选 / 不选，直接显示在屏幕上，调"最低高度"时对着看。 */

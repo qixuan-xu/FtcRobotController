@@ -41,9 +41,15 @@ public final class LoopDiagnostics {
         telemetry.addData("loop work before telemetry (ms)", getWorkMs());
     }
 
-    public static void addCommand(Telemetry telemetry, String prefix, Command command) {
-        for (Map.Entry<String, Object> entry : command.getDiagnostics().entrySet()) {
-            telemetry.addData(prefix + entry.getKey(), entry.getValue());
+    /** @return 写了几行（给 {@link TelemetryPadding} 用） */
+    public static int addCommand(Telemetry telemetry, String prefix, Command command) {
+        Map<String, Object> values = command.getDiagnostics();
+        for (Map.Entry<String, Object> entry : values.entrySet()) {
+            Object value = entry.getValue();
+            // 小数只留两位：位数忽多忽少会让长行时而换行
+            telemetry.addData(prefix + entry.getKey(),
+                    value instanceof Double ? String.format("%.2f", (Double) value) : value);
         }
+        return values.size();
     }
 }
